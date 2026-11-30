@@ -6,8 +6,8 @@ that page first: it
 covers what's hosted, getting a key, saving it in 1Password, connecting
 over GlobalProtect, and loading the key into your shell as
 `OPENAI_API_KEY` (Steps 1–3). This page picks up from there with
-RStudio and `ellmer` or `httr2`. Using Python instead? See the
-[Quickstart in Python](gateway-quickstart-python.md).
+RStudio and `ellmer` or `httr2`. Using Python instead? The README's
+[Step 4](../README.md#step-4--connect-to-badgerinfer-in-your-coding-environment) covers it.
 
 ## Step 4 — Connect to BadgerInfer in your coding environment
 

@@ -35,8 +35,10 @@ supported deployment path yet. Don't reference them in user-facing docs.
 
 The top-level `README.md` is only for people calling the gateway with
 an API key, and it is the quickstart: key setup, hosted models,
-troubleshooting and scope all live there. `docs/gateway-quickstart.md`
-is a stub kept so links in already-sent key emails still work. Admin, service-team and cluster material (key handout,
+troubleshooting, scope and the Python steps all live there. R users
+are the exception and get `docs/gateway-quickstart-R.md`.
+`docs/gateway-quickstart.md` and `docs/gateway-quickstart-python.md`
+are stubs kept so links already sent to users still work. Admin, service-team and cluster material (key handout,
 cluster guide, example apps, infrastructure, shared scripts) belongs in
 `docs/README.md` and the docs it links to. Don't link admin docs from
 the top-level README.
