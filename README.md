@@ -80,7 +80,9 @@ Most MacOS and Linux systems use bash as their default shell. Windows users shou
 use **PowerShell**, NOT **Git Bash**. The 1Password desktop app is not reliable for 
 Git Bash.
 
-## First Time Set-Up: Saving Your Key
+## First-time setup
+
+### Step 1 — Save your key in 1Password
 
 >If you don't already have 1Password, you will need to request an
 >account and download the desktop app. Request the account at 
@@ -92,7 +94,7 @@ and save the shared key. For details on this step, see [KB 144574](https://kb.wi
 This makes the key yours. Don't paste the key into a file, a notebook, or a chat
 message — it identifies you, and everything you run is recorded against it.
 
-## First Time Set-Up: Installing the 1Password Command-Line Interface (CLI)
+### Step 2 — Install the 1Password command-line tool (CLI)
 
 The **1Password CLI** reads the key from your vault, ensuring the private
 credential never appears in your shell history or code. It's called using the command `op`.
@@ -116,16 +118,7 @@ Full instructions, including Linux:
 go to **Settings → Developer → "Integrate with 1Password CLI"**, then quit and reopen the app.
 This lets `op` unlock through the app instead of asking for a password.
 
-
-## Check your setup
-
-Steps 1–3 happen in a terminal (PowerShell or bash). They check that
-the VPN, 1Password and your key all work before you write any code.
-
-**Next time**, you only need Step 1 (the VPN), then the launch command in
-[Step 4c](#step-4--start-jupyterlab-with-your-key).
-
-### Step 1 — Log in and connect to the **GlobalProtect** vpn.
+### Step 3 — Connect to the GlobalProtect VPN
 
 This is mandatory even if you're already on campus wifi.
 If you don't have the vpn set up yet, find instructions here:
@@ -137,7 +130,7 @@ a manual step with a lead time. If you're on the VPN and still get
 `Unable to connect to the remote server`, the rule probably isn't in
 place yet — email Chris.
 
-### Step 2 — Log in to 1Password in the shell
+### Step 4 — Log in to 1Password in the shell
 
 Run the following code chunk. The first line will unlock 1Password.
 With the desktop integration on it may print nothing and returns immediately —
@@ -150,10 +143,10 @@ op signin
 op whoami
 ```
 
-### Step 3 — Find your key's path and test it
+### Step 5 — Find your key's path and test it
 
 This step finds the `op://` path to your key in 1Password and checks
-that it works. Step 4 needs that path. It also loads the key into this
+that it works. [Starting JupyterLab](#step-1--start-jupyterlab-with-your-key) needs that path. It also loads the key into this
 terminal, which the commands under
 [Additional Information](#additional-information) use.
 (If you used the [hand-entry workaround](#op-wont-sign-in) instead, skip this step.)
@@ -191,27 +184,24 @@ code.
 
 ## Set up your coding environment
 
-Steps 4–5 start JupyterLab so it can see your key, then call the models
-from Python.
-
-> **Using R?** Steps 4 and 5 here are for Python in JupyterLab. Follow
+> **Using R?** This section is for Python in JupyterLab. Follow
 > the [R quickstart](docs/gateway-quickstart-R.md) instead. Any other
 > OpenAI-compatible client works too: point it at
 > `https://llm-gw01.doit.wisc.edu/v1`, give it `OPENAI_API_KEY`, and set
 > a 300-second timeout.
 
-### Step 4 — Start JupyterLab with your key
+### Step 1 — Start JupyterLab with your key
 
-**What's different from Step 3:** Step 3 put the key into your terminal
-only. JupyterLab needs it too, every time it starts. Instead of
-repeating Step 3 each time, you save the key's `op://` path (not the key
-itself) in a small file once. Then `op run` fetches the key from
+**Why load the key again?** The last setup step put the key into your
+terminal only. JupyterLab needs it too, every time it starts. Instead of
+repeating that step each time, you save the key's `op://` path (not the
+key itself) in a small file once. Then `op run` fetches the key from
 1Password whenever it launches JupyterLab.
 
-**4a. Once per project: go to your project folder.** In the terminal,
+**1a. Once per project: go to your project folder.** In the terminal,
 `cd` to the folder you want to work in.
 
-**4b. Once per project: create a `jupyter.env` file.** It holds the
+**1b. Once per project: create a `jupyter.env` file.** It holds the
 path to your key, not the key itself, so it's safe to keep next to your
 code. Create and open it:
 
@@ -225,7 +215,8 @@ notepad jupyter.env
 nano jupyter.env
 ```
 
-Put this one line in it, using the same path you used in Step 3:
+Put this one line in it, using the same path you tested in
+[setup Step 5](#step-5--find-your-keys-path-and-test-it):
 
 ```
 OPENAI_API_KEY=op://<vault>/<your item>/credential
@@ -233,8 +224,9 @@ OPENAI_API_KEY=op://<vault>/<your item>/credential
 
 Save and close the file.
 
-**4c. Every time: start JupyterLab through `op run`.** Run this from
-your project folder. It's the launch command from now on:
+**1c. Every time: connect to the VPN, then start JupyterLab through
+`op run`.** Run this from your project folder. It's the launch command
+from now on:
 
 ```powershell
 # PowerShell
@@ -252,7 +244,7 @@ JupyterLab should open and automatically authenticate with 1Password.
 > same shell window where you entered the key, so Jupyter inherits it.
 > If you've closed that window, enter the key again first.
 
-### Step 5 — Talking to BadgerInfer models
+### Step 2 — Talk to BadgerInfer models
 
 Start by (if necessary) installing the openai package, importing it,
 and specifying the value for the "client" variable.
@@ -425,7 +417,7 @@ That shows your key's limits and what it's spent so far.
 | What you see | What it usually means |
 |---|---|
 | `op whoami` says *account is not signed in* | See [`op` won't sign in](#op-wont-sign-in) below |
-| Hang, or `Unable to connect to the remote server` | Not on GlobalProtect, or your NetID isn't in the firewall rule yet — see Step 1 |
+| Hang, or `Unable to connect to the remote server` | Not on GlobalProtect, or your NetID isn't in the firewall rule yet — see [setup Step 3](#step-3--connect-to-the-globalprotect-vpn) |
 | `Malformed API Key ... Ensure Key has 'Bearer ' prefix` | Your key never made it into the header. In PowerShell, check you wrote `$env:OPENAI_API_KEY` and not `$OPENAI_API_KEY`, and that any `$headers` variable was built *after* setting it — it captures the value at assignment. In Python, restart the process after setting the variable |
 | `Cannot bind parameter 'Headers'` or `A drive with the name 'https' does not exist` | You ran a bash `curl` command in PowerShell, where `curl` aliases `Invoke-WebRequest`. Use `Invoke-RestMethod`, or `curl.exe` |
 | `Invalid proxy key` / 401 | Wrong key, or it expired — ask for a new share link |
@@ -478,8 +470,8 @@ $env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecu
 read -rs OPENAI_API_KEY && export OPENAI_API_KEY
 ```
 
-The key lasts only as long as that shell window. Skip Step 3, and start
-your editor from the same window in Step 4.
+The key lasts only as long as that shell window. Skip setup Step 5, and
+start your editor from that same window.
 
 </details>
 

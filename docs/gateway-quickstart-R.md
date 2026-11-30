@@ -5,22 +5,23 @@ This is the R half of the
 that page first: it
 covers what's hosted, getting a key, saving it in 1Password, connecting
 over GlobalProtect, and loading the key into your shell as
-`OPENAI_API_KEY` (Steps 1–3). This page picks up from there with
-RStudio and `ellmer` or `httr2`. Using Python instead? The README's
-[Step 4](../README.md#step-4--start-jupyterlab-with-your-key) covers it.
+`OPENAI_API_KEY` (its First-time setup section). This page replaces the
+README's "Set up your coding environment" section, using RStudio and
+`ellmer` or `httr2`. Using Python instead? Stay on the
+[README](../README.md#step-1--start-jupyterlab-with-your-key).
 
-## Step 4 — Start RStudio with your key
+## Step 1 — Start RStudio with your key
 
-**What's different from Step 3:** Step 3 put the key into your terminal
-only. RStudio needs it too, every time it starts. Instead of repeating
-Step 3 each time, you save the key's `op://` path (not the key itself)
-in a small file once. Then `op run` fetches the key from 1Password
-whenever it launches RStudio.
+**Why load the key again?** The last setup step put the key into your
+terminal only. RStudio needs it too, every time it starts. Instead of
+repeating that step each time, you save the key's `op://` path (not the
+key itself) in a small file once. Then `op run` fetches the key from
+1Password whenever it launches RStudio.
 
-**4a. Once per project: go to your project folder.** In the terminal,
+**1a. Once per project: go to your project folder.** In the terminal,
 `cd` to the folder you want to work in.
 
-**4b. Once per project: create an `rstudio.env` file.** It holds the
+**1b. Once per project: create an `rstudio.env` file.** It holds the
 path to your key, not the key itself, so it's safe to keep next to your
 code. Create and open it:
 
@@ -34,8 +35,8 @@ notepad rstudio.env
 nano rstudio.env
 ```
 
-Put this one line in it, using the same path you used in
-[Step 3](../README.md#step-3--find-your-keys-path-and-test-it):
+Put this one line in it, using the same path you tested in the README's
+[setup Step 5](../README.md#step-5--find-your-keys-path-and-test-it):
 
 ```
 OPENAI_API_KEY=op://<vault>/<your item>/credential
@@ -43,8 +44,9 @@ OPENAI_API_KEY=op://<vault>/<your item>/credential
 
 Save and close the file.
 
-**4c. Every time: start RStudio through `op run`.** Run this from your
-project folder. It's the launch command from now on:
+**1c. Every time: connect to the VPN, then start RStudio through
+`op run`.** Run this from your project folder. It's the launch command
+from now on:
 
 ```powershell
 # Windows PowerShell — close RStudio first
@@ -71,7 +73,7 @@ op run --env-file=./rstudio.env -- /Applications/RStudio.app/Contents/MacOS/RStu
 /Applications/RStudio.app/Contents/MacOS/RStudio
 ```
 
-## Step 5 — Talking to BadgerInfer models
+## Step 2 — Talk to BadgerInfer models
 
 New to the chat API? The README's [API basics](../README.md#api-basics)
 explains roles, why each call starts with no memory, and the common
@@ -165,7 +167,7 @@ One error you might see could look like this:
  came back empty** 
  
 This happens when RStudio doesn't correctly inherit your shell
-environment (Step 4). Your key is fine. The safest fix is to enter it
+environment (Step 1). Your key is fine. The safest fix is to enter it
 for this R session only, at a hidden prompt:
 
 ```r

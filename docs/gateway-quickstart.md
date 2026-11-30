@@ -3,5 +3,5 @@
 The quickstart now lives in the [top-level README](../README.md). The
 language-specific steps are still here in `docs/`:
 
-- [Quickstart in Python](../README.md#step-4--start-jupyterlab-with-your-key)
+- [Quickstart in Python](../README.md#step-1--start-jupyterlab-with-your-key)
 - [Quickstart in R](gateway-quickstart-R.md)
