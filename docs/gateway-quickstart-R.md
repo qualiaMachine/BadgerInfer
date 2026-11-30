@@ -12,11 +12,10 @@ README's "Set up your coding environment" section, using RStudio and
 
 ## Step 1 — Start RStudio with your key
 
-**Why load the key again?** The last setup step put the key into your
-terminal only. RStudio needs it too, every time it starts. Instead of
-repeating that step each time, you save the key's `op://` path (not the
-key itself) in a small file once. Then `op run` fetches the key from
-1Password whenever it launches RStudio.
+Setup Step 5 in the README loaded the key into your terminal only.
+RStudio needs it each time it starts. You save the key's `op://` path
+in a file once, and `op run` uses it to fetch the key whenever it starts
+RStudio.
 
 **1a. Once per project: go to your project folder.** In the terminal,
 `cd` to the folder you want to work in.
@@ -91,11 +90,10 @@ up in your saved history. If it says the key is not set, see
 
 ## Step 2 — Talk to BadgerInfer models
 
-New to the chat API? The README's [API basics](../README.md#api-basics)
-explains roles, why each call starts with no memory, and the common
-settings. Its examples are in Python, but the ideas are the same in R.
-`ellmer`'s chat object keeps the conversation history for you. With
-`httr2`, you send the history yourself.
+For roles, conversation history and settings, see
+[API basics](../README.md#api-basics) in the README. Its examples are
+in Python but apply to R. `ellmer`'s chat object keeps the conversation
+history for you. With `httr2`, you send the history yourself.
 
 There are two recommended packages for communicating with remote models in R:
 

@@ -142,10 +142,10 @@ op whoami
 
 ### Step 5 — Find your key's path and test it
 
-This step finds the `op://` path to your key in 1Password and checks
-that it works. [Starting JupyterLab](#step-1--start-jupyterlab-with-your-key) needs that path. It also loads the key into this
-terminal, which the commands under
-[Additional Information](#additional-information) use.
+This step finds the `op://` path to your key in 1Password and tests it.
+You need the path to [start JupyterLab](#step-1--start-jupyterlab-with-your-key).
+The step also loads the key into this terminal for the commands under
+[Additional Information](#additional-information).
 (If you used the [hand-entry workaround](#op-wont-sign-in) instead, skip this step.)
 
 Your item's path is determined by how it is saved in your 1Password.
@@ -189,11 +189,9 @@ code.
 
 ### Step 1 — Start JupyterLab with your key
 
-**Why load the key again?** The last setup step put the key into your
-terminal only. JupyterLab needs it too, every time it starts. Instead of
-repeating that step each time, you save the key's `op://` path (not the
-key itself) in a small file once. Then `op run` fetches the key from
-1Password whenever it launches JupyterLab.
+Setup Step 5 loaded the key into your terminal only. JupyterLab needs
+it each time it starts. You save the key's `op://` path in a file once,
+and `op run` uses it to fetch the key whenever it starts JupyterLab.
 
 **1a. Once per project: go to your project folder.** In the terminal,
 `cd` to the folder you want to work in.
@@ -262,7 +260,7 @@ JupyterLab and start it again with the 1c command.
 
 ### Step 2 — Talk to BadgerInfer models
 
-Keep working in the notebook from Step 1d. First, install the `openai`
+Use the notebook from Step 1d. First, install the `openai`
 package. You only need to do this once:
 
 ```python
@@ -282,23 +280,21 @@ client = OpenAI(base_url="https://llm-gw01.doit.wisc.edu/v1", timeout=300)
 
 #### API basics
 
-New to the OpenAI-style chat API? Four things explain the examples
-below. Skip ahead if you've used it before.
+Skip this if you've used the OpenAI API before.
 
-**Messages and roles.** Every request sends a list of messages. Each
-message has a `role`, which says who it's from, and its `content`, which
-is the text:
+**Messages and roles.** Each request sends a list of messages. Each
+message has a `role` (who it's from) and `content` (the text):
 
-- **`system`** is from you, the developer. It sets instructions for the
-  whole conversation, like tone or output format. It's optional and
-  goes first.
-- **`user`** is the person asking. It holds the question or request.
-- **`assistant`** is the model itself. You don't normally write these.
-  When you ask a follow-up, you copy the model's earlier answer back in
-  with this role, so it can see what it already said.
+- **`system`** is context or instructions you want applied to every
+  prompt, such as "answer in one paragraph" or background about your
+  project. It's optional. If you use it, put it first in the list on
+  every request.
+- **`user`** is the actual prompt.
+- **`assistant`** is the model. You don't write these yourself. For a
+  follow-up question, you send the model's earlier answer back with this
+  role so it can see what it said.
 
-Here's a conversation as the API sees it, with one earlier answer from
-the model:
+Example with all three roles:
 
 ```python
 messages = [
@@ -309,10 +305,9 @@ messages = [
 ]
 ```
 
-**No memory between calls.** Each call starts from scratch, which is
-why the `assistant` message is needed. To ask a follow-up, add the
-model's reply and your next question to the list, and send the whole
-thing again. In code:
+**No memory between calls.** The model doesn't remember earlier calls.
+For a follow-up, append its reply and your next question to `messages`
+and send the full list:
 
 ```python
 messages = [{"role": "user", "content": "Explain PCA in two sentences."}]
@@ -325,25 +320,23 @@ resp = client.chat.completions.create(model="qwen3.8-27b", messages=messages)
 print(resp.choices[0].message.content)
 ```
 
-The whole history counts toward the model's context length and your
-token usage, so very long conversations get slower.
+The full history counts toward the model's context length and your
+token usage.
 
-**Reading the response.** The answer is at
-`resp.choices[0].message.content`. `choices` is a list because the API
-can return several alternative answers, and you get one by default.
-`resp.usage` reports how many tokens you sent and received.
+**The response.** The reply text is in
+`resp.choices[0].message.content`. `choices` is a list with one entry
+by default. `resp.usage` has the token counts.
 
-**Two settings worth knowing**, passed alongside `model` and `messages`:
+**Settings.** Pass these along with `model` and `messages`:
 
-- `temperature`: low, like `0`, for consistent answers such as data
-  extraction. Higher, like `0.8`, for more varied, creative output.
-- `max_tokens`: caps the length of the reply. If an answer stops
-  mid-sentence, this limit is the likely cause, and
-  `resp.choices[0].finish_reason` reads `"length"`.
+- `temperature`: `0` gives consistent output, for example for data
+  extraction. Higher values, such as `0.8`, give more varied output.
+- `max_tokens`: the maximum length of the reply. If a reply is cut off,
+  `resp.choices[0].finish_reason` is `"length"`.
 
-Everything else is in OpenAI's
+Other options are in OpenAI's
 [chat API reference](https://platform.openai.com/docs/api-reference/chat).
-Not every option there is supported by every hosted model.
+Not every hosted model supports all of them.
 
 #### Examples
 
@@ -468,14 +461,14 @@ contact Chris with the model name and the exact error text.
 
 ### `op` won't sign in
 
-Try these first. They fix almost every case:
+Try these first:
 
 - In the 1Password desktop app, turn on **Settings → Developer →
   "Integrate with 1Password CLI"**, then quit and reopen the app.
 - On Windows, use PowerShell, not Git Bash.
 - Run `op signin` again, then `op whoami`.
 
-Still stuck? Email Chris before working around it.
+If none of these work, email Chris.
 
 <details>
 <summary><b>Last resort, bad practice: entering the key by hand.</b> Only if the steps above failed and Chris can't help. Click to expand.</summary>
