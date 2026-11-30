@@ -58,10 +58,16 @@ op run --env-file=.\rstudio.env -- "C:\Program Files\RStudio\rstudio.exe"
 op run --env-file=./rstudio.env -- /Applications/RStudio.app/Contents/MacOS/RStudio
 ```
 
+RStudio should open with your key loaded. `op run` fetches it from
+1Password and hands it to RStudio as the `OPENAI_API_KEY` environment
+variable, which R reads with `Sys.getenv()`.
+
 > **Used the [hand-entry workaround](../README.md#op-wont-sign-in) because `op`
 > wouldn't sign in?** Skip the `rstudio.env` file. Start RStudio from the
-> same shell window where you entered the key, so RStudio inherits it.
-> If you've closed that window, enter the key again first.
+> same shell window where you entered the key. Programs started from a
+> terminal inherit its environment variables, so RStudio gets
+> `OPENAI_API_KEY` that way. If you've closed that window, enter the key
+> again first.
 
 ```powershell
 # Windows PowerShell — close RStudio first
@@ -72,6 +78,16 @@ op run --env-file=./rstudio.env -- /Applications/RStudio.app/Contents/MacOS/RStu
 # macOS
 /Applications/RStudio.app/Contents/MacOS/RStudio
 ```
+
+**1d. Check that RStudio has the key.** Run this in the R console:
+
+```r
+if (startsWith(Sys.getenv("OPENAI_API_KEY"), "sk-")) "Key loaded" else "OPENAI_API_KEY is not set"
+```
+
+It reports only whether the key is there, so nothing from the key ends
+up in your saved history. If it says the key is not set, see
+[Troubleshooting](#troubleshooting) below.
 
 ## Step 2 — Talk to BadgerInfer models
 

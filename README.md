@@ -234,12 +234,29 @@ op run --env-file=.\jupyter.env -- jupyter lab
 # bash / zsh
 op run --env-file=./jupyter.env -- jupyter lab
 ```
-JupyterLab should open and automatically authenticate with 1Password.
+JupyterLab should open with your key loaded. `op run` fetches it from
+1Password and hands it to JupyterLab as the `OPENAI_API_KEY`
+environment variable. Python code can read that variable, and the
+`openai` package picks it up on its own.
 
 > **Used the [hand-entry workaround](#op-wont-sign-in) because `op` wouldn't sign
 > in?** Skip the `jupyter.env` file. Run plain `jupyter lab` from the
-> same shell window where you entered the key, so Jupyter inherits it.
-> If you've closed that window, enter the key again first.
+> same shell window where you entered the key. Programs started from a
+> terminal inherit its environment variables, so JupyterLab gets
+> `OPENAI_API_KEY` that way. If you've closed that window, enter the key
+> again first.
+
+**1d. Check that JupyterLab has the key.** Run this in a notebook cell:
+
+```python
+import os
+key = os.environ.get("OPENAI_API_KEY", "")
+print("Key loaded" if key.startswith("sk-") else "OPENAI_API_KEY is not set")
+```
+
+It reports only whether the key is there, so nothing from the key ends
+up saved in your notebook. If it says the key is not set, close
+JupyterLab and start it again with the 1c command.
 
 ### Step 2 — Talk to BadgerInfer models
 
