@@ -119,6 +119,16 @@ This lets `op` unlock through the app instead of asking for a password.
 
 ## Connecting to BadgerInfer
 
+The steps come in two parts:
+
+- **Steps 1–3 happen in a terminal** (PowerShell or bash). They check
+  that the VPN, 1Password and your key all work.
+- **Steps 4–5 set up your coding environment.** Step 4 starts JupyterLab
+  so it can see the key, and Step 5 calls the models from Python.
+
+**Next time**, you only need Step 1 (the VPN) and the launch command in
+Step 4c.
+
 ## Step 1 — Log in and connect to the **GlobalProtect** vpn.
 
 This is mandatory even if you're already on campus wifi.
@@ -144,9 +154,12 @@ op signin
 op whoami
 ```
 
-## Step 3 — Load the key
+## Step 3 — Find your key's path and test it
 
-If you were able to log in to 1Password in your shell, load the key.
+This step finds the `op://` path to your key in 1Password and checks
+that it works. Step 4 needs that path. It also loads the key into this
+terminal, which the commands under
+[Additional Information](#additional-information) use.
 (If you used the [hand-entry workaround](#op-wont-sign-in) instead, skip this step.)
 
 Your item's path is determined by how it is saved in your 1Password.
@@ -180,41 +193,47 @@ echo ${OPENAI_API_KEY:0:6}             # bash / zsh
 An error or blank line means it isn't set. Don't put the key in your
 code.
 
-## Step 4 — Connect to BadgerInfer in your coding environment
+## Step 4 — Start JupyterLab with your key
 
-Steps 4 and 5 cover Python in JupyterLab. Using R? Follow the
-[R quickstart](docs/gateway-quickstart-R.md) instead. Any other
-OpenAI-compatible client works too: point it at
-`https://llm-gw01.doit.wisc.edu/v1`, give it `OPENAI_API_KEY`, and set a
-300-second timeout.
+**What's different from Step 3:** Step 3 put the key into your terminal
+only. JupyterLab needs it too, every time it starts. Instead of
+repeating Step 3 each time, you save the key's `op://` path (not the key
+itself) in a small file once. Then `op run` fetches the key from
+1Password whenever it launches JupyterLab.
 
-**1. In the shell, navigate to where you want your project folder**
+> **Using R?** Steps 4 and 5 here are for Python in JupyterLab. Follow
+> the [R quickstart](docs/gateway-quickstart-R.md) instead. Any other
+> OpenAI-compatible client works too: point it at
+> `https://llm-gw01.doit.wisc.edu/v1`, give it `OPENAI_API_KEY`, and set
+> a 300-second timeout.
 
+**4a. Once per project: go to your project folder.** In the terminal,
+`cd` to the folder you want to work in.
 
-**2. Create your juypter.env text file**
-
-This will hold the path to your security key and pass it to Jupyter.
-First, create and open a new text file:
+**4b. Once per project: create a `jupyter.env` file.** It holds the
+path to your key, not the key itself, so it's safe to keep next to your
+code. Create and open it:
 
 ```powershell
-#Powershell
+# PowerShell
 notepad jupyter.env
 ```
+
 ```bash
-#bash / zsh
+# bash / zsh
 nano jupyter.env
 ```
 
-A text editor should open. (If you use a different text editor, replace the command
-here as needed.) Enter the following in the text file, replacing "vault" and "your item"
-to create the same credential pathway you used above:
+Put this one line in it, using the same path you used in Step 3:
 
 ```
 OPENAI_API_KEY=op://<vault>/<your item>/credential
 ```
-Save and close the file using the drop-down menu and/or text editor shortcuts.
 
-**3. Open JupyterLab, passing it the .env**
+Save and close the file.
+
+**4c. Every time: start JupyterLab through `op run`.** Run this from
+your project folder. It's the launch command from now on:
 
 ```powershell
 # PowerShell

@@ -7,39 +7,44 @@ covers what's hosted, getting a key, saving it in 1Password, connecting
 over GlobalProtect, and loading the key into your shell as
 `OPENAI_API_KEY` (Steps 1–3). This page picks up from there with
 RStudio and `ellmer` or `httr2`. Using Python instead? The README's
-[Step 4](../README.md#step-4--connect-to-badgerinfer-in-your-coding-environment) covers it.
+[Step 4](../README.md#step-4--start-jupyterlab-with-your-key) covers it.
 
-## Step 4 — Connect to BadgerInfer in your coding environment
+## Step 4 — Start RStudio with your key
 
-This step will vary depending on the environment you're using. This page
-covers R in RStudio; many other set-ups are also possible.
+**What's different from Step 3:** Step 3 put the key into your terminal
+only. RStudio needs it too, every time it starts. Instead of repeating
+Step 3 each time, you save the key's `op://` path (not the key itself)
+in a small file once. Then `op run` fetches the key from 1Password
+whenever it launches RStudio.
 
-**1. In the shell, navigate to where you want your project folder**
+**4a. Once per project: go to your project folder.** In the terminal,
+`cd` to the folder you want to work in.
 
-**2. Create your rstudio.env text file**
-
-This will hold the path to your security key and pass it to RStudio.
-First, create and open a new text file:
+**4b. Once per project: create an `rstudio.env` file.** It holds the
+path to your key, not the key itself, so it's safe to keep next to your
+code. Create and open it:
 
 ```powershell
-#Powershell
+# PowerShell
 notepad rstudio.env
 ```
+
 ```bash
-#bash / zsh
+# bash / zsh
 nano rstudio.env
 ```
 
-A text editor should open. (If you use a different text editor, replace the command
-here as needed.) Enter the following in the text file, replacing "vault" and "your item"
-to create the same credential pathway you used above:
+Put this one line in it, using the same path you used in
+[Step 3](../README.md#step-3--find-your-keys-path-and-test-it):
 
 ```
 OPENAI_API_KEY=op://<vault>/<your item>/credential
 ```
-Save and close the file using the drop-down menu and/or text editor shortcuts.
 
-**3. Open RStudio from the console, passing it the .env**
+Save and close the file.
+
+**4c. Every time: start RStudio through `op run`.** Run this from your
+project folder. It's the launch command from now on:
 
 ```powershell
 # Windows PowerShell — close RStudio first
