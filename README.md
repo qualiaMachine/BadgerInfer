@@ -67,10 +67,8 @@ onto NVLinked B300 nodes is proposed.
 > **A key gets you these models, not the cluster.** Training and
 > fine-tuning belong on
 > [CHTC](https://chtc.cs.wisc.edu/uw-research-computing/gpu-jobs), not
-> here. Running your own model or getting a GPU workspace on this
-> cluster is a separate request, and GPU time isn't guaranteed — see
-> [Scope](#scope). Interactive notebook sessions on shared GPUs go
-> through BadgerCompute.
+> here. Interactive notebook sessions on shared GPUs go through
+> BadgerCompute. See [Scope](#scope) for details.
 
 ## First-time setup
 
@@ -512,22 +510,12 @@ If you need GPUs to train or fine-tune a model, submit the job to
 covers what's available and how to request it. If you've fine-tuned a
 model on CHTC and want it served through the gateway, ask Chris.
 
-**Cluster access is available on request, not by default.** If you want
-to run something the gateway can't do and CHTC doesn't fit, talk to
-Chris. The pilot has two RTX Pro 6000s (96 GB each) for at least the next
-six months, and the shared endpoints already live on them, so GPU time
-for your own workload can't be promised.
-
 **Please ask for models you need.** Requests tell us what to host next.
 Adding a model is a config change plus a pipeline deploy on our side,
 not a rebuild of anything. A model already
 on the cluster can usually be exposed within minutes; one that has to be
 downloaded and given its own GPU workload takes longer. Either way, ask
 sooner rather than at the moment you need it.
-
-If you do get an account, the
-[Cluster Guide](docs/README.md#cluster-guide) describes what's involved,
-starting with [00 Overview](docs/00-overview.md).
 
 This is a **pilot**. Read the
 [Usage Policy](docs/usage-policy.md) before putting real data through it —
