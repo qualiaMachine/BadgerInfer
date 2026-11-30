@@ -72,14 +72,6 @@ onto NVLinked B300 nodes is proposed.
 > [Scope](#scope). Interactive notebook sessions on shared GPUs go
 > through BadgerCompute.
 
-## PowerShell and bash
-
-This document includes commands for both **PowerShell** and **bash/zsh**.
-
-Most MacOS and Linux systems use bash as their default shell. Windows users should
-use **PowerShell**, NOT **Git Bash**. The 1Password desktop app is not reliable for 
-Git Bash.
-
 ## First-time setup
 
 ### Step 1 — Save your key in 1Password
@@ -95,6 +87,11 @@ This makes the key yours. Don't paste the key into a file, a notebook, or a chat
 message — it identifies you, and everything you run is recorded against it.
 
 ### Step 2 — Install the 1Password command-line tool (CLI)
+
+From here on you'll run commands in a terminal. On Windows, use
+**PowerShell**, not Git Bash, which 1Password doesn't work reliably
+with. On macOS and Linux, use the default terminal (bash or zsh).
+Commands are given for both.
 
 The **1Password CLI** reads the key from your vault, ensuring the private
 credential never appears in your shell history or code. It's called using the command `op`.
