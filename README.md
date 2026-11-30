@@ -377,11 +377,15 @@ Try these first. They fix almost every case:
 
 Still stuck? Email Chris before working around it.
 
-> **Bad practice: entering the key by hand.** This is a last-resort
-> workaround, not a supported setup. The key leaves 1Password, so
-> nothing protects it once it's in your shell. **Never** type it into a
-> command like `export OPENAI_API_KEY="sk-..."` — that writes the key in
-> plain text to your shell's history file, where it stays.
+<details>
+<summary><b>Last resort, bad practice: entering the key by hand.</b> Only if the steps above failed and Chris can't help. Click to expand.</summary>
+
+<br>
+
+This is a workaround, not a supported setup. The key leaves 1Password,
+so nothing protects it once it's in your shell. **Never** type it into a
+command like `export OPENAI_API_KEY="sk-..."` — that writes the key in
+plain text to your shell's history file, where it stays.
 
 If you have no other option, use a hidden prompt so the key is neither
 shown nor saved to history. Copy the key from the item's "credential"
@@ -389,22 +393,24 @@ field in the 1Password app, run the line for your shell, paste at the
 prompt, and press Enter:
 
 ```powershell
-# PowerShell 7+
+# LAST RESORT ONLY. PowerShell 7+
 $env:OPENAI_API_KEY = Read-Host -MaskInput "Key"
 ```
 
 ```powershell
-# Windows PowerShell 5.1 (the version that ships with Windows)
+# LAST RESORT ONLY. Windows PowerShell 5.1 (the version that ships with Windows)
 $env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Key")).Password
 ```
 
 ```bash
-# bash / zsh — waits silently for the paste
+# LAST RESORT ONLY. bash / zsh; waits silently for the paste
 read -rs OPENAI_API_KEY && export OPENAI_API_KEY
 ```
 
 The key lasts only as long as that shell window. Skip Step 3, and start
 your editor from the same window in Step 4.
+
+</details>
 
 ## Scope
 
