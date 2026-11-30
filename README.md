@@ -57,7 +57,7 @@ but it's worth sending a throwaway request a few minutes before a demo.
 That's the catalogue as of September 2026. It changes: check this page for
 the latest, or once you're connected, run the command under
 [Listing models](#listing-models) to see exactly what your key can call.
-Want a model that isn't hosted? Email Chris at
+Need a model that isn't hosted? Please ask. Email Chris at
 [endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 Hardware today: one Dell PowerEdge node with two NVIDIA RTX PRO 6000
@@ -518,8 +518,9 @@ Chris. The pilot has two RTX Pro 6000s (96 GB each) for at least the next
 six months, and the shared endpoints already live on them, so GPU time
 for your own workload can't be promised.
 
-**Asking for another model is fine.** It's a config change plus a
-pipeline deploy on our side, not a rebuild of anything. A model already
+**Please ask for models you need.** Requests tell us what to host next.
+Adding a model is a config change plus a pipeline deploy on our side,
+not a rebuild of anything. A model already
 on the cluster can usually be exposed within minutes; one that has to be
 downloaded and given its own GPU workload takes longer. Either way, ask
 sooner rather than at the moment you need it.
