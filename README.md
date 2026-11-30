@@ -286,17 +286,33 @@ New to the OpenAI-style chat API? Four things explain the examples
 below. Skip ahead if you've used it before.
 
 **Messages and roles.** Every request sends a list of messages. Each
-one has a `role` and its `content`:
+message has a `role`, which says who it's from, and its `content`, which
+is the text:
 
-| Role | What it's for |
-|------|---------------|
-| `system` | Standing instructions: tone, format, persona. Optional, and goes first |
-| `user` | What you're asking |
-| `assistant` | The model's earlier replies, when you send a conversation back |
+- **`system`** is from you, the developer. It sets instructions for the
+  whole conversation, like tone or output format. It's optional and
+  goes first.
+- **`user`** is the person asking. It holds the question or request.
+- **`assistant`** is the model itself. You don't normally write these.
+  When you ask a follow-up, you copy the model's earlier answer back in
+  with this role, so it can see what it already said.
 
-**No memory between calls.** Each call starts from scratch. To ask a
-follow-up, add the model's reply and your next question to the list,
-and send the whole thing again:
+Here's a conversation as the API sees it, with one earlier answer from
+the model:
+
+```python
+messages = [
+    {"role": "system", "content": "You are a concise assistant."},
+    {"role": "user", "content": "Explain PCA in two sentences."},
+    {"role": "assistant", "content": "PCA finds the directions of greatest variance..."},  # the model's earlier answer
+    {"role": "user", "content": "Now give an example with gene expression data."},
+]
+```
+
+**No memory between calls.** Each call starts from scratch, which is
+why the `assistant` message is needed. To ask a follow-up, add the
+model's reply and your next question to the list, and send the whole
+thing again. In code:
 
 ```python
 messages = [{"role": "user", "content": "Explain PCA in two sentences."}]
