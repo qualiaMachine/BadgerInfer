@@ -16,7 +16,6 @@ High-signal pairings to double-check:
 | Model name defaults (`VLM_MODEL`, `LLM_MODEL`) | The relevant `docs/*.md` env-var table and `.env.example` |
 | `rag_app/app.py`, `rag_app/scripts/*` | `rag_app/README.md` and matching `rag_app/docs/*.md` |
 | `scripts/*` at the repo root | `docs/README.md` "Shared utilities" section |
-| Hosted models: the catalogue table in `README.md` or `docs/gateway-quickstart.md` | The other copy of that table. Both carry a sync comment; keep them identical |
 
 Anything in `rag_app/vendor/` is upstream — leave vendor docs alone.
 
@@ -35,7 +34,9 @@ supported deployment path yet. Don't reference them in user-facing docs.
 ## README is for API users
 
 The top-level `README.md` is only for people calling the gateway with
-an API key. Admin, service-team and cluster material (key handout,
+an API key, and it is the quickstart: key setup, hosted models,
+troubleshooting and scope all live there. `docs/gateway-quickstart.md`
+is a stub kept so links in already-sent key emails still work. Admin, service-team and cluster material (key handout,
 cluster guide, example apps, infrastructure, shared scripts) belongs in
 `docs/README.md` and the docs it links to. Don't link admin docs from
 the top-level README.

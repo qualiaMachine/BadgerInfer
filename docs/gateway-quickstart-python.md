@@ -1,7 +1,8 @@
 # BadgerInfer Quickstart — Python
 
 This is the Python half of the
-[BadgerInfer Quickstart](gateway-quickstart.md). Do that page first: it
+[BadgerInfer quickstart](../README.md) in the top-level README. Do
+that page first: it
 covers what's hosted, getting a key, saving it in 1Password, connecting
 over GlobalProtect, and loading the key into your shell as
 `OPENAI_API_KEY` (Steps 1–3). This page picks up from there with
@@ -53,7 +54,7 @@ op run --env-file=./jupyter.env -- jupyter lab
 JupyterLab should open and automatically authenticate with 1Password.
 
 If you set the key directly in
-[Step 2](gateway-quickstart.md#step-2--log-in-to-1password-in-the-shell)
+[Step 2](../README.md#step-2--log-in-to-1password-in-the-shell)
 instead, skip the `.env` file and
 start JupyterLab from that same shell with plain `jupyter lab`.
 
@@ -133,7 +134,7 @@ print(resp.choices[0].message.content)
 
 ## Troubleshooting
 
-Common errors and what they mean are in the main quickstart's
-[Troubleshooting](gateway-quickstart.md#troubleshooting) table. The
-[Scope](gateway-quickstart.md#scope) section there covers what a key
+Common errors and what they mean are in the README's
+[Troubleshooting](../README.md#troubleshooting) table. The
+[Scope](../README.md#scope) section there covers what a key
 does and doesn't give you.

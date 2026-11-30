@@ -3,8 +3,7 @@
 Docs for the people who run BadgerInfer: handing out keys, hosting
 models on the Run:ai cluster, and the example applications. API users
 don't need any of this. They start from the
-[top-level README](../README.md) and the
-[quickstart](gateway-quickstart.md).
+[top-level README](../README.md), which is the quickstart.
 
 ## Admin
 

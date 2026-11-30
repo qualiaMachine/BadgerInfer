@@ -3,7 +3,7 @@
 > **Admin doc, not part of the [Cluster Guide](README.md#cluster-guide).**
 > Everything here assumes gateway admin access and cluster-admin
 > contacts. Participants don't need to read it — send them the
-> [BadgerInfer Quickstart](gateway-quickstart.md), the user-facing
+> [BadgerInfer README](../README.md), the user-facing
 > counterpart, along with their share link.
 
 How to give people access to the BadgerInfer gateway without giving

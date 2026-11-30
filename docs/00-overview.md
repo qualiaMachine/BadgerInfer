@@ -6,7 +6,7 @@
 > [Usage Policy](usage-policy.md) covers what data is allowed and what
 > to expect from a pilot-stage service — read it before planning real
 > workloads. If all you want is to *call* models, you don't need any
-> of this — see the [BadgerInfer Quickstart](gateway-quickstart.md).
+> of this — see the [BadgerInfer README](../README.md).
 
 ## What the cluster is for
 
