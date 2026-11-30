@@ -1,6 +1,6 @@
 # 02 — Your First Workspace
 
-> **Step 2** in the [Cluster Guide](../README.md#cluster-guide). Read [00 Overview](00-overview.md)
+> **Step 2** in the [Cluster Guide](README.md#cluster-guide). Read [00 Overview](00-overview.md)
 > first if you haven't.
 
 By the end of this doc you'll have a Jupyter workspace running on the

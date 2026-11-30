@@ -15,7 +15,7 @@ High-signal pairings to double-check:
 | Startup args in any RunAI arguments block (image URL, pip install list, env vars, ports) | The matching `ocr_app/docs/*.md` and `rag_app/docs/*.md` step |
 | Model name defaults (`VLM_MODEL`, `LLM_MODEL`) | The relevant `docs/*.md` env-var table and `.env.example` |
 | `rag_app/app.py`, `rag_app/scripts/*` | `rag_app/README.md` and matching `rag_app/docs/*.md` |
-| `scripts/*` at the repo root | Top-level `README.md` "Shared utilities" section |
+| `scripts/*` at the repo root | `docs/README.md` "Shared utilities" section |
 
 Anything in `rag_app/vendor/` is upstream — leave vendor docs alone.
 
@@ -30,3 +30,11 @@ targets.
 
 `deploy/runai_jobs.yaml` files exist as notes to self but are not the
 supported deployment path yet. Don't reference them in user-facing docs.
+
+## README is for API users
+
+The top-level `README.md` is only for people calling the gateway with
+an API key. Admin, service-team and cluster material (key handout,
+cluster guide, example apps, infrastructure, shared scripts) belongs in
+`docs/README.md` and the docs it links to. Don't link admin docs from
+the top-level README.

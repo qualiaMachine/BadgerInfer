@@ -282,7 +282,7 @@ downloaded and given its own GPU workload takes longer. Either way, ask
 sooner rather than at the moment you need it.
 
 If you do get an account, the
-[Cluster Guide](../README.md#cluster-guide) describes what's involved,
+[Cluster Guide](README.md#cluster-guide) describes what's involved,
 starting with [00 Overview](00-overview.md).
 
 This is a **pilot**. Read the

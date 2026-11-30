@@ -1,6 +1,6 @@
 # 03 — Share a Model as a vLLM Endpoint
 
-> **Step 3** in the [Cluster Guide](../README.md#cluster-guide). Builds directly on
+> **Step 3** in the [Cluster Guide](README.md#cluster-guide). Builds directly on
 > [02 First Workspace](02-first-workspace.md) — assumes you already
 > have `Qwen2.5-7B-Instruct` loading from the shared-models Data
 > Volume in a workspace.
