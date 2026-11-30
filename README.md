@@ -246,7 +246,9 @@ environment variable. Python code can read that variable, and the
 > `OPENAI_API_KEY` that way. If you've closed that window, enter the key
 > again first.
 
-**1d. Check that JupyterLab has the key.** Run this in a notebook cell:
+**1d. Check that JupyterLab has the key.** In JupyterLab, open a new
+notebook (**File → New → Notebook**, Python 3 kernel) and run this in
+the first cell:
 
 ```python
 import os
@@ -260,18 +262,25 @@ JupyterLab and start it again with the 1c command.
 
 ### Step 2 — Talk to BadgerInfer models
 
-Start by (if necessary) installing the openai package, importing it,
-and specifying the value for the "client" variable.
+Keep working in the notebook from Step 1d. First, install the `openai`
+package if you don't have it yet:
 
 ```python
 %pip install openai  # skip if openai is already installed
 ```
+
+Then create a client that points at BadgerInfer. It reads your key
+from the `OPENAI_API_KEY` environment variable on its own, so the key
+never appears in your code:
 
 ```python
 from openai import OpenAI
 
 client = OpenAI(base_url="https://llm-gw01.doit.wisc.edu/v1", timeout=300)
 ```
+
+The install only needs to happen once. Run the client cell each time
+you open or restart the notebook.
 
 #### API basics
 
