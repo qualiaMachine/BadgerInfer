@@ -417,13 +417,6 @@ curl -s https://llm-gw01.doit.wisc.edu/v1/models \
   -H "Authorization: Bearer $OPENAI_API_KEY"
 ```
 
-## Use the gateway URL, not model hostnames
-
-You may come across a direct model hostname ending in
-`deepthought.doit.wisc.edu`. **Don't use it.** Those answer without a key,
-so calls that bypass the gateway don't appear in usage reporting. Use
-`https://llm-gw01.doit.wisc.edu/v1` for everything.
-
 ## Check your own usage
 
 Your key can query itself:
