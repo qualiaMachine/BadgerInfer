@@ -290,9 +290,9 @@ message has a `role` (who it's from) and `content` (the text):
   project. It's optional. If you use it, put it first in the list on
   every request.
 - **`user`** is the actual prompt.
-- **`assistant`** is the model. You don't write these yourself. For a
-  follow-up question, you send the model's earlier answer back with this
-  role so it can see what it said.
+- **`assistant`** is a previous answer from the model. You only include
+  it when you ask a follow-up, so the model can see what it already
+  said.
 
 Example with all three roles:
 
