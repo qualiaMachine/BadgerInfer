@@ -21,6 +21,7 @@ OpenAI API, so any client that lets you set a base URL works unmodified:
 the `openai` Python package, `httr2` in R, LangChain, LlamaIndex, curl,
 Postman.
 
+<!-- Model catalogue: keep in sync with the same table in README.md -->
 | Model | Type | Availability | Use it for |
 |-------|------|-------------|-----------|
 | `qwen3.8-27b` | chat | always on | General text: writing, reasoning, code, summarization |
@@ -42,8 +43,8 @@ quickly, that was a cold start. Models stay warm for a few minutes after
 the last request, so you won't hit this repeatedly during active work,
 but it's worth sending a throwaway request a few minutes before a demo.
 
-That's the catalogue as of September 2026. It changes: check this doc for
-the latest, or once you're connected, run the command under
+That's the catalogue as of September 2026. It changes: check this doc or
+the [README](../README.md) for the latest, or once you're connected, run the command under
 [Listing models](#listing-models) to see exactly what your key can call.
 Want a model that isn't hosted? Email Chris at
 [endemann@wisc.edu](mailto:endemann@wisc.edu).

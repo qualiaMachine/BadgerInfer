@@ -16,6 +16,7 @@ High-signal pairings to double-check:
 | Model name defaults (`VLM_MODEL`, `LLM_MODEL`) | The relevant `docs/*.md` env-var table and `.env.example` |
 | `rag_app/app.py`, `rag_app/scripts/*` | `rag_app/README.md` and matching `rag_app/docs/*.md` |
 | `scripts/*` at the repo root | `docs/README.md` "Shared utilities" section |
+| Hosted models: the catalogue table in `README.md` or `docs/gateway-quickstart.md` | The other copy of that table. Both carry a sync comment; keep them identical |
 
 Anything in `rag_app/vendor/` is upstream — leave vendor docs alone.
 

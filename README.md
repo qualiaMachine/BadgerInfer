@@ -32,9 +32,24 @@ BadgerCompute.
 
 ## What's hosted
 
-The gateway serves a small, curated catalogue — one always-on generalist
-chat model plus wake-on-demand specialists (vision/OCR, embeddings).
-The current list is in the [quickstart](docs/gateway-quickstart.md).
+The gateway serves a small, curated catalogue: one always-on generalist
+chat model plus wake-on-demand specialists.
+
+<!-- Model catalogue: keep in sync with the same table in docs/gateway-quickstart.md -->
+| Model | Type | Availability | Use it for |
+|-------|------|-------------|-----------|
+| `qwen3.8-27b` | chat | always on | General text: writing, reasoning, code, summarization |
+| `churro-3b` | chat + vision | **wakes on demand** | OCR of historical documents and handwriting; send page images |
+| `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 4096-dim vectors for search / RAG; handles text and images |
+
+**"Wakes on demand" means your first call can take a few minutes** while
+the model starts up. The connection is held open and nothing is lost, so
+use a client timeout of 300 seconds. The
+[quickstart](docs/gateway-quickstart.md) explains cold starts and shows
+how to list exactly which models your key can call.
+
+Want a model that isn't hosted? Email Chris at
+[endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 Hardware today: one Dell PowerEdge node with two NVIDIA RTX PRO 6000
 Blackwell GPUs (96 GB each), scheduled by Run:ai. A Phase 1 expansion
