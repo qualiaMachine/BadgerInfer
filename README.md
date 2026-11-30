@@ -137,33 +137,17 @@ Run the following code chunk. The first line will unlock 1Password.
 With the desktop integration on it may print nothing and returns immediately —
 that's fine. The second line, `op whoami`, is the check to ensure the login
 was successful. It should print your account and email; if it says *"account is not signed in"*,
-see the fallback below.
+see [`op` won't sign in](#op-wont-sign-in) under Troubleshooting.
 
 ```
 op signin
 op whoami
 ```
 
->**If `op` won't authenticate**, open the item in the 1Password app or
->browser extension, copy the key (likely saved under the term "credential"),
->and set the variable for this session only. Replace `sk-...` with your
->key:
-
-```powershell
-$env:OPENAI_API_KEY = "sk-..."      # PowerShell
-```
-
-```bash
-export OPENAI_API_KEY="sk-..."      # bash / zsh
-```
-
->Keep this shell window open. The pasted key only lasts as long as the
->window, and Step 4 starts your editor from it.
-
 ## Step 3 — Load the key
 
 If you were able to log in to 1Password in your shell, load the key.
-(Skip this step if you pasted the key by hand in Step 2.)
+(If you used the [hand-entry workaround](#op-wont-sign-in) instead, skip this step.)
 
 Your item's path is determined by how it is saved in your 1Password.
 It will start with `op://`, followed by the name of the vault. If you get
@@ -243,12 +227,10 @@ op run --env-file=./jupyter.env -- jupyter lab
 ```
 JupyterLab should open and automatically authenticate with 1Password.
 
-> **Pasted the key by hand in
-> [Step 2](#step-2--log-in-to-1password-in-the-shell) because `op`
-> wouldn't sign in?** Skip the `jupyter.env` file. Run plain
-> `jupyter lab` from the same shell window where you pasted the key, so
-> Jupyter inherits it. If you've closed that window, paste the key again
-> first.
+> **Used the [hand-entry workaround](#op-wont-sign-in) because `op` wouldn't sign
+> in?** Skip the `jupyter.env` file. Run plain `jupyter lab` from the
+> same shell window where you entered the key, so Jupyter inherits it.
+> If you've closed that window, enter the key again first.
 
 ## Step 5 — Talking to BadgerInfer models
 
@@ -371,6 +353,7 @@ That shows your key's limits and what it's spent so far.
 
 | What you see | What it usually means |
 |---|---|
+| `op whoami` says *account is not signed in* | See [`op` won't sign in](#op-wont-sign-in) below |
 | Hang, or `Unable to connect to the remote server` | Not on GlobalProtect, or your NetID isn't in the firewall rule yet — see Step 1 |
 | `Malformed API Key ... Ensure Key has 'Bearer ' prefix` | Your key never made it into the header. In PowerShell, check you wrote `$env:OPENAI_API_KEY` and not `$OPENAI_API_KEY`, and that any `$headers` variable was built *after* setting it — it captures the value at assignment. In Python, restart the process after setting the variable |
 | `Cannot bind parameter 'Headers'` or `A drive with the name 'https' does not exist` | You ran a bash `curl` command in PowerShell, where `curl` aliases `Invoke-WebRequest`. Use `Invoke-RestMethod`, or `curl.exe` |
@@ -382,6 +365,46 @@ That shows your key's limits and what it's spent so far.
 Lost your key? Request a replacement through the
 [access form](https://forms.gle/vkcLzApNrX7KbkTP9). Anything else:
 contact Chris with the model name and the exact error text.
+
+### `op` won't sign in
+
+Try these first. They fix almost every case:
+
+- In the 1Password desktop app, turn on **Settings → Developer →
+  "Integrate with 1Password CLI"**, then quit and reopen the app.
+- On Windows, use PowerShell, not Git Bash.
+- Run `op signin` again, then `op whoami`.
+
+Still stuck? Email Chris before working around it.
+
+> **Bad practice: entering the key by hand.** This is a last-resort
+> workaround, not a supported setup. The key leaves 1Password, so
+> nothing protects it once it's in your shell. **Never** type it into a
+> command like `export OPENAI_API_KEY="sk-..."` — that writes the key in
+> plain text to your shell's history file, where it stays.
+
+If you have no other option, use a hidden prompt so the key is neither
+shown nor saved to history. Copy the key from the item's "credential"
+field in the 1Password app, run the line for your shell, paste at the
+prompt, and press Enter:
+
+```powershell
+# PowerShell 7+
+$env:OPENAI_API_KEY = Read-Host -MaskInput "Key"
+```
+
+```powershell
+# Windows PowerShell 5.1 (the version that ships with Windows)
+$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Key")).Password
+```
+
+```bash
+# bash / zsh — waits silently for the paste
+read -rs OPENAI_API_KEY && export OPENAI_API_KEY
+```
+
+The key lasts only as long as that shell window. Skip Step 3, and start
+your editor from the same window in Step 4.
 
 ## Scope
 

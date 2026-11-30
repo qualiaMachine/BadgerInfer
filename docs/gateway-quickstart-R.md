@@ -51,11 +51,10 @@ op run --env-file=.\rstudio.env -- "C:\Program Files\RStudio\rstudio.exe"
 op run --env-file=./rstudio.env -- /Applications/RStudio.app/Contents/MacOS/RStudio
 ```
 
-> **Pasted the key by hand in
-> [Step 2](../README.md#step-2--log-in-to-1password-in-the-shell) because
-> `op` wouldn't sign in?** Skip the `rstudio.env` file. Start RStudio
-> from the same shell window where you pasted the key, so RStudio
-> inherits it. If you've closed that window, paste the key again first.
+> **Used the [hand-entry workaround](../README.md#op-wont-sign-in) because `op`
+> wouldn't sign in?** Skip the `rstudio.env` file. Start RStudio from the
+> same shell window where you entered the key, so RStudio inherits it.
+> If you've closed that window, enter the key again first.
 
 ```powershell
 # Windows PowerShell — close RStudio first
@@ -154,29 +153,23 @@ One error you might see could look like this:
 **`Error: nzchar(key) is not TRUE` means `Sys.getenv("OPENAI_API_KEY")`
  came back empty** 
  
- This happens when RStudio doesn't correctly inherit your shell
- environment (Step 4). Your key is fine. To fix it:
-
-```r
- usethis::edit_r_environ()      # opens ~/.Renviron
-```
-
-Add one line with the key itself — no quotes, no `export`. (R reads
-this file directly, so a 1Password `op://` path won't work here.)
-
-```
-OPENAI_API_KEY=sk-...
-```
-
-Then **Session → Restart R** — `.Renviron` is read only at startup.
-To check that it worked: `nchar(Sys.getenv("OPENAI_API_KEY"))`
-
-`.Renviron` stores the key in plain text. To avoid that, set it for the
-current session only and paste the key when prompted:
+This happens when RStudio doesn't correctly inherit your shell
+environment (Step 4). Your key is fine. The safest fix is to enter it
+for this R session only, at a hidden prompt:
 
 ```r
 Sys.setenv(OPENAI_API_KEY = rstudioapi::askForSecret("OPENAI_API_KEY"))
 ```
+
+Copy the key from the item's "credential" field in the 1Password app
+and paste it at the prompt. It lasts until you restart R. Check it with
+`nchar(Sys.getenv("OPENAI_API_KEY"))`.
+
+> **Bad practice: saving the key in `.Renviron`.** You'll see this
+> suggested elsewhere. It stores the key in plain text in your home
+> folder, where anything running as you can read it and backups or sync
+> tools can copy it. Avoid it. If you do it anyway, use a machine only
+> you use, and delete the line when you're done.
 
 Other errors — connection hangs, `Malformed API Key`, 401, 404, cold-start
 timeouts, 429 — are in the README's

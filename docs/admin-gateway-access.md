@@ -416,9 +416,12 @@ against the image model's public name — see
 [`image_app/README.md`](../image_app/README.md).
 
 > **Without 1Password** (an external participant, a shared lab machine):
-> still set the environment variable rather than putting the key in code
-> — `$env:OPENAI_API_KEY = "sk-..."` for the session only. A key in a
-> notebook cell gets committed; a key in an env var does not.
+> still use the environment variable rather than putting the key in code.
+> A key in a notebook cell gets committed; a key in an env var does not.
+> Set it from a hidden prompt, not with `$env:OPENAI_API_KEY = "sk-..."`,
+> which saves the key in shell history. The README's
+> [`op` won't sign in](../README.md#op-wont-sign-in) section has the
+> commands and flags this as bad practice.
 
 To see which models they can call, and their own usage — both read the
 same variable, so still no key on the command line:
