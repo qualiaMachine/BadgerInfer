@@ -266,6 +266,57 @@ from openai import OpenAI
 client = OpenAI(base_url="https://llm-gw01.doit.wisc.edu/v1", timeout=300)
 ```
 
+### API basics
+
+New to the OpenAI-style chat API? Four things explain the examples
+below. Skip ahead if you've used it before.
+
+**Messages and roles.** Every request sends a list of messages. Each
+one has a `role` and its `content`:
+
+| Role | What it's for |
+|------|---------------|
+| `system` | Standing instructions: tone, format, persona. Optional, and goes first |
+| `user` | What you're asking |
+| `assistant` | The model's earlier replies, when you send a conversation back |
+
+**No memory between calls.** Each call starts from scratch. To ask a
+follow-up, add the model's reply and your next question to the list,
+and send the whole thing again:
+
+```python
+messages = [{"role": "user", "content": "Explain PCA in two sentences."}]
+resp = client.chat.completions.create(model="qwen3.8-27b", messages=messages)
+reply = resp.choices[0].message.content
+
+messages.append({"role": "assistant", "content": reply})
+messages.append({"role": "user", "content": "Now give an example with gene expression data."})
+resp = client.chat.completions.create(model="qwen3.8-27b", messages=messages)
+print(resp.choices[0].message.content)
+```
+
+The whole history counts toward the model's context length and your
+token usage, so very long conversations get slower.
+
+**Reading the response.** The answer is at
+`resp.choices[0].message.content`. `choices` is a list because the API
+can return several alternative answers, and you get one by default.
+`resp.usage` reports how many tokens you sent and received.
+
+**Two settings worth knowing**, passed alongside `model` and `messages`:
+
+- `temperature`: low, like `0`, for consistent answers such as data
+  extraction. Higher, like `0.8`, for more varied, creative output.
+- `max_tokens`: caps the length of the reply. If an answer stops
+  mid-sentence, this limit is the likely cause, and
+  `resp.choices[0].finish_reason` reads `"length"`.
+
+Everything else is in OpenAI's
+[chat API reference](https://platform.openai.com/docs/api-reference/chat).
+Not every option there is supported by every hosted model.
+
+### Examples
+
 Now you are ready to start querying the BadgerInfer models! Below are a few 
 pieces of code that will do that, depending on how you want to communicate
 and what data you're working with. The content variables here are examples only;

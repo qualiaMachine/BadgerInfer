@@ -73,6 +73,12 @@ op run --env-file=./rstudio.env -- /Applications/RStudio.app/Contents/MacOS/RStu
 
 ## Step 5 — Talking to BadgerInfer models
 
+New to the chat API? The README's [API basics](../README.md#api-basics)
+explains roles, why each call starts with no memory, and the common
+settings. Its examples are in Python, but the ideas are the same in R.
+`ellmer`'s chat object keeps the conversation history for you. With
+`httr2`, you send the history yourself.
+
 There are two recommended packages for communicating with remote models in R:
 
 | | Use when |
