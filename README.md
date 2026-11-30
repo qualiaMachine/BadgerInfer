@@ -117,19 +117,15 @@ go to **Settings → Developer → "Integrate with 1Password CLI"**, then quit a
 This lets `op` unlock through the app instead of asking for a password.
 
 
-## Connecting to BadgerInfer
+## Check your setup
 
-The steps come in two parts:
+Steps 1–3 happen in a terminal (PowerShell or bash). They check that
+the VPN, 1Password and your key all work before you write any code.
 
-- **Steps 1–3 happen in a terminal** (PowerShell or bash). They check
-  that the VPN, 1Password and your key all work.
-- **Steps 4–5 set up your coding environment.** Step 4 starts JupyterLab
-  so it can see the key, and Step 5 calls the models from Python.
+**Next time**, you only need Step 1 (the VPN), then the launch command in
+[Step 4c](#step-4--start-jupyterlab-with-your-key).
 
-**Next time**, you only need Step 1 (the VPN) and the launch command in
-Step 4c.
-
-## Step 1 — Log in and connect to the **GlobalProtect** vpn.
+### Step 1 — Log in and connect to the **GlobalProtect** vpn.
 
 This is mandatory even if you're already on campus wifi.
 If you don't have the vpn set up yet, find instructions here:
@@ -141,7 +137,7 @@ a manual step with a lead time. If you're on the VPN and still get
 `Unable to connect to the remote server`, the rule probably isn't in
 place yet — email Chris.
 
-## Step 2 — Log in to 1Password in the shell
+### Step 2 — Log in to 1Password in the shell
 
 Run the following code chunk. The first line will unlock 1Password.
 With the desktop integration on it may print nothing and returns immediately —
@@ -154,7 +150,7 @@ op signin
 op whoami
 ```
 
-## Step 3 — Find your key's path and test it
+### Step 3 — Find your key's path and test it
 
 This step finds the `op://` path to your key in 1Password and checks
 that it works. Step 4 needs that path. It also loads the key into this
@@ -193,19 +189,24 @@ echo ${OPENAI_API_KEY:0:6}             # bash / zsh
 An error or blank line means it isn't set. Don't put the key in your
 code.
 
-## Step 4 — Start JupyterLab with your key
+## Set up your coding environment
 
-**What's different from Step 3:** Step 3 put the key into your terminal
-only. JupyterLab needs it too, every time it starts. Instead of
-repeating Step 3 each time, you save the key's `op://` path (not the key
-itself) in a small file once. Then `op run` fetches the key from
-1Password whenever it launches JupyterLab.
+Steps 4–5 start JupyterLab so it can see your key, then call the models
+from Python.
 
 > **Using R?** Steps 4 and 5 here are for Python in JupyterLab. Follow
 > the [R quickstart](docs/gateway-quickstart-R.md) instead. Any other
 > OpenAI-compatible client works too: point it at
 > `https://llm-gw01.doit.wisc.edu/v1`, give it `OPENAI_API_KEY`, and set
 > a 300-second timeout.
+
+### Step 4 — Start JupyterLab with your key
+
+**What's different from Step 3:** Step 3 put the key into your terminal
+only. JupyterLab needs it too, every time it starts. Instead of
+repeating Step 3 each time, you save the key's `op://` path (not the key
+itself) in a small file once. Then `op run` fetches the key from
+1Password whenever it launches JupyterLab.
 
 **4a. Once per project: go to your project folder.** In the terminal,
 `cd` to the folder you want to work in.
@@ -251,7 +252,7 @@ JupyterLab should open and automatically authenticate with 1Password.
 > same shell window where you entered the key, so Jupyter inherits it.
 > If you've closed that window, enter the key again first.
 
-## Step 5 — Talking to BadgerInfer models
+### Step 5 — Talking to BadgerInfer models
 
 Start by (if necessary) installing the openai package, importing it,
 and specifying the value for the "client" variable.
@@ -266,7 +267,7 @@ from openai import OpenAI
 client = OpenAI(base_url="https://llm-gw01.doit.wisc.edu/v1", timeout=300)
 ```
 
-### API basics
+#### API basics
 
 New to the OpenAI-style chat API? Four things explain the examples
 below. Skip ahead if you've used it before.
@@ -315,7 +316,7 @@ Everything else is in OpenAI's
 [chat API reference](https://platform.openai.com/docs/api-reference/chat).
 Not every option there is supported by every hosted model.
 
-### Examples
+#### Examples
 
 Now you are ready to start querying the BadgerInfer models! Below are a few 
 pieces of code that will do that, depending on how you want to communicate
