@@ -146,8 +146,8 @@ op whoami
 
 >**If `op` won't authenticate**, open the item in the 1Password app or
 >browser extension, copy the key (likely saved under the term "credential"),
->and set the variable for this session only. Replace "copied key" with your
->specific key:
+>and set the variable for this session only. Replace `sk-...` with your
+>key:
 
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."      # PowerShell
@@ -157,14 +157,13 @@ $env:OPENAI_API_KEY = "sk-..."      # PowerShell
 export OPENAI_API_KEY="sk-..."      # bash / zsh
 ```
 
->If you use this fallback, `op run` in Step 4 won't work either. Instead,
->start your coding environment from this same shell (Step 4
->shows how) so it inherits the variable.
+>Keep this shell window open. The pasted key only lasts as long as the
+>window, and Step 4 starts your editor from it.
 
 ## Step 3 — Load the key
 
 If you were able to log in to 1Password in your shell, load the key.
-(Skip this step if you copy and pasted the key directly.)
+(Skip this step if you pasted the key by hand in Step 2.)
 
 Your item's path is determined by how it is saved in your 1Password.
 It will start with `op://`, followed by the name of the vault. If you get
@@ -244,10 +243,12 @@ op run --env-file=./jupyter.env -- jupyter lab
 ```
 JupyterLab should open and automatically authenticate with 1Password.
 
-If you set the key directly in
-[Step 2](#step-2--log-in-to-1password-in-the-shell)
-instead, skip the `.env` file and
-start JupyterLab from that same shell with plain `jupyter lab`.
+> **Pasted the key by hand in
+> [Step 2](#step-2--log-in-to-1password-in-the-shell) because `op`
+> wouldn't sign in?** Skip the `jupyter.env` file. Run plain
+> `jupyter lab` from the same shell window where you pasted the key, so
+> Jupyter inherits it. If you've closed that window, paste the key again
+> first.
 
 ## Step 5 — Talking to BadgerInfer models
 

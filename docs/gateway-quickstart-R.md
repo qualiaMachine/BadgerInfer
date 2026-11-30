@@ -51,11 +51,21 @@ op run --env-file=.\rstudio.env -- "C:\Program Files\RStudio\rstudio.exe"
 op run --env-file=./rstudio.env -- /Applications/RStudio.app/Contents/MacOS/RStudio
 ```
 
-If you set the key directly in
-[Step 2](../README.md#step-2--log-in-to-1password-in-the-shell)
-instead, skip the `.env` file and
-start RStudio from that same shell with the same path, minus the
-`op run --env-file=... --` prefix.
+> **Pasted the key by hand in
+> [Step 2](../README.md#step-2--log-in-to-1password-in-the-shell) because
+> `op` wouldn't sign in?** Skip the `rstudio.env` file. Start RStudio
+> from the same shell window where you pasted the key, so RStudio
+> inherits it. If you've closed that window, paste the key again first.
+
+```powershell
+# Windows PowerShell — close RStudio first
+& "C:\Program Files\RStudio\rstudio.exe"
+```
+
+```bash
+# macOS
+/Applications/RStudio.app/Contents/MacOS/RStudio
+```
 
 ## Step 5 — Talking to BadgerInfer models
 
