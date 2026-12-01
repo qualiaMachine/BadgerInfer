@@ -525,6 +525,44 @@ Knative.
   (`service=litellm|nginx|postgres`), which is where request-rate over
   time is easiest to plot.
 
+## Adding a model to the gateway
+
+The order that worked for `inkling-2-mini` in December 2026:
+
+1. **Weights on the shared volume.** Use
+   `provision_shared_models.py download <org>/<model>` from the
+   `update-shared-models` workspace
+   ([Managing Models](../rag_app/docs/managing-models.md)).
+2. **Check the GPU budget.** `runai-cli-amd64.exe project list` shows
+   quota against allocation, and the bullet on the full quota under
+   [Things that cost an hour to learn](#things-that-cost-an-hour-to-learn)
+   shows where the space goes. Check the model's vLLM recipe for flags
+   and minimum version.
+3. **Deploy the workload** in the Run:ai UI, or with the CLI as in
+   [Working submit commands](#working-submit-commands). Wait for
+   Running, then read `GPU KV cache size` in the startup log: it's the
+   real cap on concurrency.
+4. **Register it in the gateway config.** In the `se-litellm` GitLab
+   repo, all three of these go in one change:
+   - a model block in `config/litellm_config.yaml`, copied from an
+     existing one, with `model: openai/<served-model-name>` matching
+     the workload's `--served-model-name` exactly;
+   - a CI/CD variable `RUNAI_<NAME>_API_BASE`, marked **Protected**,
+     holding the workload URL ending in `/v1`;
+   - a matching line in the `.env` heredoc of the `deploy:vm` job in
+     `.gitlab-ci.yml`.
+
+   The lint job fails the pipeline if the heredoc line is missing. It
+   can't see whether the variable is set, and an unset or unprotected
+   variable deploys as an empty `api_base`, which LiteLLM sends to
+   api.openai.com instead.
+5. **Verify** with the master key, using the `/health` route
+   (`healthy_count` should equal the number of models; a scale-to-zero
+   model can fail the first check while it wakes) and one real chat
+   request through the gateway.
+6. **Update the docs**: the README model table and the snapshot in
+   [Step 4](#step-4--what-participants-get-hand-off).
+
 ## Load and autoscaling measurement (Run:ai)
 
 Inference workloads default to `min_replicas=1, max_replicas=1` — no
@@ -599,22 +637,84 @@ MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit trocr-kurrent \
   -c -- bash -c 'curl -sL https://github.com/qualiaMachine/BadgerInfer/archive/refs/heads/main.tar.gz | tar xz -C /tmp && pip install --no-cache-dir --target /tmp/deps "transformers>=4.42,<5" sentencepiece protobuf && PYTHONPATH=/tmp/deps python3 /tmp/BadgerInfer-main/ocr_app/scripts/trocr_server.py'
 ```
 
-### Four things that cost an hour to learn
+**Inkling 2 Mini — always on, pinned vLLM nightly (Dec 2026):**
 
-- **Do not pass `--cpu-core-request` / `--cpu-memory-request`.** They
-  were accepted in August and are now rejected at admission — the
-  workload fails in ~5 seconds with a Knative revision that never
-  schedules a pod and no useful error message. Omit them and cluster
-  defaults apply. **Nick's `qwen38-27b-vllm` still carries
-  `--cpu-memory-request 64G`; it survives only because it was admitted
-  in August and will fail this way if it is ever redeployed.**
+Inkling's architecture isn't in a vLLM release yet, so this runs a
+nightly image pinned by commit. Don't switch it to `:nightly`: the tag
+moves daily, and a newer build tested in December gave no extra KV
+cache. The weights sit in a plain folder on the shared volume
+(`/mnt/shared-models/inkling-2-mini`, from a `snapshot_download`), not
+in the Hugging Face cache layout, so `provision_shared_models.py`
+doesn't list them.
+
+```bash
+./runai-cli-amd64.exe inference delete inkling2-mini-vllm
+sleep 20
+MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit inkling2-mini-vllm \
+  -i vllm/vllm-openai:nightly-f2f9edcac30d128bc090a3c032e4ba125716a641 --image-pull-policy IfNotPresent \
+  --priority very-high --preemptibility non-preemptible \
+  --gpu-devices-request 1 --gpu-request-type portion --gpu-portion-request 0.55 \
+  --existing-pvc=claimname=shared-model-repository-project-3w4iu,path=/mnt/shared-models \
+  --serving-port=container=8123,protocol=http \
+  --min-replicas 1 --max-replicas 1 \
+  --initialization-timeout-seconds 1800 \
+  -- /mnt/shared-models/inkling-2-mini --served-model-name inkling-2-mini --host 0.0.0.0 --port 8123 \
+     --reasoning-parser inkling --enable-auto-tool-choice --tool-call-parser inkling \
+     --tensor-parallel-size 1 --max-model-len 28672 --max-num-seqs 16 --kv-cache-dtype fp8 \
+     --max-num-batched-tokens 16384 --enable-prefix-caching --enable-chunked-prefill \
+     --speculative-config.method dspark --speculative-config.num_speculative_tokens 7 \
+     --speculative-config.draft_sample_method probabilistic \
+     --compilation-config.max_cudagraph_capture_size 16
+```
+
+What these numbers are protecting against:
+
+- **The KV cache is the limit, not the weights.** The looped layers keep
+  a separate cache per pass, so at 0.55 of a card the whole cache holds
+  about 29k tokens, shared by every request in flight. The startup log
+  reports it as `GPU KV cache size: 28,899 tokens`. A
+  `--max-model-len` of 28992 fails the startup check by a fraction of a
+  GiB; 28672 fits.
+- **`--compilation-config.max_cudagraph_capture_size 16` is required at
+  this size.** With `--max-num-seqs 16` vLLM otherwise prepares 35 batch
+  sizes, and the extra CUDA-graph memory pushes the KV cache under one
+  full-length request. The pod then crash-loops with
+  `ValueError: To serve at least one request with the model's max seq
+  len ...`.
+- **`--max-num-seqs 16`, not 1.** At 1, every gateway caller queues
+  behind whoever is running. At 16, short requests share the cache;
+  long agentic sessions still mostly take turns.
+- **Startup is about 2 minutes**, and the first few requests are slow
+  while kernels compile.
+- **It reasons at high effort by default.** Even trivial prompts use
+  about 2,000 reasoning tokens, and a low `max_tokens` returns an empty
+  answer with `finish_reason: "length"`. Setting `reasoning_effort`, at
+  the top level or in `chat_template_kwargs`, made no consistent
+  difference in testing.
+
+PowerShell users: see the PowerShell notes in
+[07 CLI submission](07-cli-submission.md#powershell).
+
+### Things that cost an hour to learn
+
+- **Leave out `--cpu-core-request` / `--cpu-memory-request`.** None of
+  the standing workloads set them; Run:ai fills in a default that
+  appears to scale with the GPU fraction (about 19 GB of RAM at 0.55).
+  Admission of these flags has been inconsistent: they have been
+  rejected before, with the workload failing in ~5 seconds as a Knative
+  revision that never schedules a pod, but a submit carrying them was
+  accepted in November 2026. If a submit dies that fast, check for
+  these flags first.
 - **Size the GPU fraction against weights + KV + encoder cache, not
   weights alone.** vLLM ≥0.28 profiles CUDA-graph memory, which shrank
   the usable budget: the embedder failed at 0.25→0.20 with
   `Available KV cache memory: -0.06 GiB` even though its weights are
   only 15.5 GiB. Get the weights figure from
   `provision_shared_models.py vram <model>` and leave several GiB of
-  headroom.
+  headroom. Unusual architectures break that estimate: Inkling's
+  looped layers need about 0.85 MB of KV cache per token, so read the
+  `GPU KV cache size` line in the startup log rather than trusting the
+  script.
 - **`min-replicas 0` still starts one replica immediately.**
   `--initial-replicas` defaults to 1 when min is 0; it idles down after
   the retention window plus Knative's stabilization period (~5–8 min).
@@ -622,8 +722,13 @@ MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit trocr-kurrent \
   (`churro-3b`, `trocr-kurrent`, `hidream-image-app`) — cold start is
   ~90 s, which is fine when someone is deliberately invoking them.
   Anything on a user's critical path stays at `min 1`: the chat model
-  behind the gateway, and the embedder **once the marathon starts**,
-  since a RAG pipeline calls it inline.
+  behind the gateway, `inkling-2-mini`, and the embedder **once the
+  marathon starts**, since a RAG pipeline calls it inline.
+- **The project's GPU quota is fully booked when everything is awake.**
+  With every on-demand model running, the two cards fill exactly:
+  Qwen 0.85 + TrOCR 0.15 on one, Inkling 0.55 + embedder 0.25 +
+  CHURRO 0.20 on the other. Growing any always-on model means an
+  on-demand model may not fit when it wakes.
 
 ### What scale-to-zero feels like to a caller
 

@@ -137,16 +137,38 @@ curl -s https://bge-reranker-v2-m3-runai-shared-models.deepthought.doit.wisc.edu
   -d '{"model":"BAAI/bge-reranker-v2-m3","query":"what is a GPU?","documents":["GPUs accelerate computation","bananas are yellow"]}'
 ```
 
+## PowerShell
+
+The examples here are written for Git Bash. They also work from
+Windows PowerShell with these changes (verified Dec 2026, CLI 2.24.60):
+
+- **Run from the CLI's folder.** PowerShell opens in
+  `C:\WINDOWS\system32`, so `cd $HOME\runai` first, or `.\` won't
+  find the binary.
+- **Continue lines with a backtick**, not a backslash.
+- **Drop `MSYS_NO_PATHCONV=1`.** PowerShell doesn't rewrite `/models`
+  paths, so it isn't needed.
+- **A bare `--` works** to separate Run:ai flags from the server's
+  arguments.
+- **Avoid JSON-valued arguments.** Windows PowerShell 5.1 strips the
+  inner double quotes when it passes them to a program. vLLM accepts
+  dotted flags instead, for example
+  `--speculative-config.method dspark` rather than
+  `--speculative-config '{"method":"dspark"}'`.
+- **`curl` is an alias for `Invoke-WebRequest`.** Use
+  `Invoke-RestMethod`, or `curl.exe`, for the smoke tests.
+
 ## Gotchas learned the hard way
 
-- **Don't request CPU or memory.** `--cpu-core-request` /
-  `--cpu-memory-request` were accepted in Aug 2026 and are now rejected
-  at admission: the Knative revision fails in ~5 seconds, no pod is
-  ever scheduled, and there is nothing in the logs to explain it. Omit
-  both and let cluster defaults apply. Worth checking first whenever a
-  submit dies suspiciously fast.
-- **Flag drift:** these commands are validated against the CLI version
-  current as of Aug 2026. Run `inference submit --help` after any CLI
+- **Leave out CPU and memory requests.** None of the standing workloads
+  set `--cpu-core-request` / `--cpu-memory-request`, and Run:ai fills
+  in defaults. Admission of these flags has been inconsistent: they
+  have been rejected before, with the Knative revision failing in
+  ~5 seconds, no pod ever scheduled and nothing in the logs, but a
+  submit carrying them was accepted in Nov 2026. Check for them first
+  whenever a submit dies suspiciously fast.
+- **Flag drift:** these commands were validated against the CLI version
+  current as of Aug 2026, and re-checked with CLI 2.24.60 in Dec 2026. Run `inference submit --help` after any CLI
   update and re-check.
 - **`--task embed` / `--task score`:** vLLM's task flags have been
   renamed before (`--runner pooling` in newer versions). If the
