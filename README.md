@@ -36,7 +36,7 @@ Postman.
 | Model | Type | Availability | Use it for |
 |-------|------|-------------|-----------|
 | `qwen3.8-27b` | chat | always on | General text: writing, reasoning, code, summarization |
-| `inkling-2-mini` | chat + vision | always on | Agentic coding and tool use. Reasoning model; up to about 28k tokens per request, prompt and reply together |
+| `inkling-2-mini` | chat + vision | always on | Agentic coding and tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to about 28k tokens per request, prompt and reply together |
 | `churro-3b` | chat + vision | **wakes on demand** | OCR of historical documents and handwriting; send page images |
 | `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 4096-dim vectors for search / RAG; handles text and images |
 
