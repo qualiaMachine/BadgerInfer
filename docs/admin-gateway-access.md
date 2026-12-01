@@ -399,8 +399,9 @@ client = OpenAI(base_url="https://llm-gw01.doit.wisc.edu/v1")
 # by merge request, so ask rather than trusting any list in a doc:
 print([m.id for m in client.models.list()])
 
-# Snapshot, Sept 2026:
+# Snapshot, Dec 2026:
 #   qwen3.8-27b            chat        general-purpose text
+#   inkling-2-mini         chat+vision agentic coding, tool use (~28k ctx)
 #   churro-3b              chat+vision historical-document OCR
 #   qwen3-vl-embedding-8b  embeddings  4096-dim, multimodal
 

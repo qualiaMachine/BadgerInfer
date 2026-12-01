@@ -36,12 +36,14 @@ Postman.
 | Model | Type | Availability | Use it for |
 |-------|------|-------------|-----------|
 | `qwen3.8-27b` | chat | always on | General text: writing, reasoning, code, summarization |
+| `inkling-2-mini` | chat + vision | always on | Agentic coding and tool use. Reasoning model; up to about 28k tokens per request, prompt and reply together |
 | `churro-3b` | chat + vision | **wakes on demand** | OCR of historical documents and handwriting; send page images |
 | `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 4096-dim vectors for search / RAG; handles text and images |
 
 **"Wakes on demand" means your first call can take a few minutes.** The
-pilot has two GPUs: one is dedicated to `qwen3.8-27b`, and everything
-else shares the second and releases it when idle. If you're the first
+pilot has two GPUs. `qwen3.8-27b` and `inkling-2-mini` stay loaded, and
+the on-demand models share the remaining space and release it when
+idle. If you're the first
 person to prompt a sleeping model in a while, your request starts it up
 and waits — usually a minute or two, sometimes longer. The connection is
 held open and nothing is lost; it just sits there.
@@ -54,7 +56,7 @@ quickly, that was a cold start. Models stay warm for a few minutes after
 the last request, so you won't hit this repeatedly during active work,
 but it's worth sending a throwaway request a few minutes before a demo.
 
-That's the catalogue as of September 2026. It changes: check this page for
+That's the catalogue as of December 2026. It changes: check this page for
 the latest, or once you're connected, run the command under
 [Listing models](#listing-models) to see exactly what your key can call.
 Need a model that isn't hosted? Please ask. Email Chris at
