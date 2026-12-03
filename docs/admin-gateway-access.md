@@ -401,7 +401,7 @@ print([m.id for m in client.models.list()])
 
 # Snapshot, Dec 2026:
 #   qwen3.8-27b            chat        general-purpose text
-#   inkling-2-mini         chat+vision agentic coding, tool use (~28k ctx)
+#   inkling-2-mini         chat+vision agentic coding, tool use (262k ctx)
 #   churro-3b              chat+vision historical-document OCR
 #   qwen3-vl-embedding-8b  embeddings  4096-dim, multimodal
 
@@ -641,8 +641,7 @@ MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit trocr-kurrent \
 
 Inkling's architecture isn't in a vLLM release yet, so this runs a
 nightly image pinned by commit. Don't switch it to `:nightly`: the tag
-moves daily, and a newer build tested in December gave no extra KV
-cache. The weights sit in a plain folder on the shared volume
+moves daily, and a newer build gave no improvement in testing. The weights sit in a plain folder on the shared volume
 (`/mnt/shared-models/inkling-2-mini`, from a `snapshot_download`), not
 in the Hugging Face cache layout, so `provision_shared_models.py`
 doesn't list them.
@@ -660,30 +659,32 @@ MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit inkling2-mini-vllm \
   --initialization-timeout-seconds 1800 \
   -- /mnt/shared-models/inkling-2-mini --served-model-name inkling-2-mini --host 0.0.0.0 --port 8123 \
      --reasoning-parser inkling --enable-auto-tool-choice --tool-call-parser inkling \
-     --tensor-parallel-size 1 --max-model-len 28672 --max-num-seqs 16 --kv-cache-dtype fp8 \
-     --max-num-batched-tokens 16384 --enable-prefix-caching --enable-chunked-prefill \
+     --max-model-len 262144 --max-num-seqs 16 \
      --speculative-config.method dspark --speculative-config.num_speculative_tokens 7 \
      --speculative-config.draft_sample_method probabilistic \
      --compilation-config.max_cudagraph_capture_size 16
 ```
 
-What these numbers are protecting against:
+What these settings are protecting against:
 
-- **The KV cache is the limit, not the weights.** The looped layers keep
-  a separate cache per pass, so at 0.55 of a card the whole cache holds
-  about 29k tokens, shared by every request in flight. The startup log
-  reports it as `GPU KV cache size: 28,899 tokens`. A
-  `--max-model-len` of 28992 fails the startup check by a fraction of a
-  GiB; 28672 fits.
-- **`--compilation-config.max_cudagraph_capture_size 16` is required at
-  this size.** With `--max-num-seqs 16` vLLM otherwise prepares 35 batch
-  sizes, and the extra CUDA-graph memory pushes the KV cache under one
-  full-length request. The pod then crash-loops with
+- **Keep the arguments close to the vLLM recipe.** The first deployment
+  added `--kv-cache-dtype fp8`, `--enable-prefix-caching`,
+  `--enable-chunked-prefill` and `--max-num-batched-tokens 16384`. With
+  those, the cache at 0.55 of a card held only about 29k tokens, and the
+  context had to be capped at 28672. Dropping them, with everything else
+  unchanged, lets the same 0.55 serve a 262144-token context. Which flag
+  was responsible wasn't isolated, so don't add any of them back without
+  checking the `GPU KV cache size` line in the startup log.
+- **`--compilation-config.max_cudagraph_capture_size 16` keeps startup
+  memory down.** With `--max-num-seqs 16` vLLM otherwise prepares 35
+  batch sizes. In the 28k configuration, that extra CUDA-graph memory
+  pushed the cache under one full-length request, and the pod
+  crash-looped with
   `ValueError: To serve at least one request with the model's max seq
-  len ...`.
+  len ...`. That error also states the largest context that would fit.
 - **`--max-num-seqs 16`, not 1.** At 1, every gateway caller queues
-  behind whoever is running. At 16, short requests share the cache;
-  long agentic sessions still mostly take turns.
+  behind whoever is running. All requests in flight share one cache, so
+  several near-limit sessions at once still take turns.
 - **Startup is about 2 minutes**, and the first few requests are slow
   while kernels compile.
 - **It reasons at high effort by default.** Even trivial prompts use
@@ -711,8 +712,9 @@ PowerShell users: see the PowerShell notes in
   `Available KV cache memory: -0.06 GiB` even though its weights are
   only 15.5 GiB. Get the weights figure from
   `provision_shared_models.py vram <model>` and leave several GiB of
-  headroom. Unusual architectures break that estimate: Inkling's
-  looped layers need about 0.85 MB of KV cache per token, so read the
+  headroom. Unusual architectures break that estimate, and so can
+  serving flags: Inkling's context went from 28k to 262k at the same
+  GPU share once a handful of flags were removed. Read the
   `GPU KV cache size` line in the startup log rather than trusting the
   script.
 - **`min-replicas 0` still starts one replica immediately.**
