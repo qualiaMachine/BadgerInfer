@@ -33,12 +33,18 @@ OpenAI API, so any client that lets you set a base URL works unmodified:
 the `openai` Python package, `httr2` in R, LangChain, LlamaIndex, curl,
 Postman.
 
-| Model | Type | Availability | Use it for |
-|-------|------|-------------|-----------|
-| `qwen3.8-27b` | chat | always on | General text: writing, reasoning, code, summarization |
-| `inkling-2-mini` | chat + vision | always on | Agentic coding and tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
-| `churro-3b` | chat + vision | **wakes on demand** | OCR of historical documents and handwriting; send page images |
-| `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 4096-dim vectors for search / RAG; handles text and images |
+| Model | Type | Availability | Precision | Use it for |
+|-------|------|-------------|-----------|-----------|
+| `qwen3.8-27b` | chat | always on | 4-bit (NVFP4) | General text: writing, reasoning, code, summarization. Up to 250k tokens per request |
+| `inkling-2-mini` | chat + vision | always on | 4-bit (NVFP4), some layers 8-bit (MXFP8) | Agentic coding and tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
+| `churro-3b` | chat + vision | **wakes on demand** | 16-bit (BF16) | OCR of historical documents and handwriting; send page images |
+| `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 16-bit (BF16) | 4096-dim vectors for search / RAG; handles text and images |
+
+Precision is how a model's weights are stored. The 4-bit models use
+less GPU memory, which leaves room for longer contexts and more users,
+at a small cost in accuracy against the published full-precision
+versions. Keep that in mind when comparing results with published
+benchmark scores.
 
 **"Wakes on demand" means your first call can take a few minutes.** The
 pilot has two GPUs. `qwen3.8-27b` and `inkling-2-mini` stay loaded, and
