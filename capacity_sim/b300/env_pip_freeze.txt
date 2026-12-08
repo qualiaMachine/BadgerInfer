@@ -1,0 +1,35 @@
+aiconfigurator @ file:///home/claude/sim/pkgs/aiconfigurator-0.12.0-py3-none-any.whl#sha256=95ef03bfdf2560072e5c47404cbec2fcdd73b8dcdfba72951322e7f1c03de3a9
+aiconfigurator-core @ file:///home/claude/sim/pkgs/aiconfigurator_core-0.12.0-cp311-abi3-manylinux_2_28_x86_64.whl#sha256=aadc4aad0a00bf8a61c477c62bef43de479849c3aa0b1c3078068e08309eccc4
+annotated-types==0.8.0
+bokeh==3.10.2
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+Jinja2==3.1.6
+kiwisolver==1.5.1
+MarkupSafe==3.0.4
+matplotlib==3.11.2
+munch==4.0.0
+narwhals==2.30.0
+numpy==2.5.5
+nvidia-ml-py==13.615.71
+packaging==26.4
+pandas==3.1.2
+pillow==13.0.0
+plotext==5.3.2
+plotly==7.2.0
+prettytable==3.19.0
+pyarrow==26.0.1
+pydantic==2.14.4
+pydantic_core==2.50.5
+pyparsing==3.3.3
+python-dateutil==4.0.0
+PyYAML==6.0.4
+scipy==1.18.1
+tornado==6.6.2
+tqdm==4.70.1
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6
+wcwidth==0.9.6
+xyzservices==2026.9.1

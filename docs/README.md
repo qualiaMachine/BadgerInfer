@@ -12,6 +12,7 @@ don't need any of this. They start from the
 | [Handing Out BadgerInfer Access](admin-gateway-access.md) | Roster CSV → teams → keys → 1Password share links → email, plus autoscaling and load-testing notes |
 | [Shared Model Catalogue](model-catalogue.md) | Draft: which models the pilot should host and what triggers a swap |
 | [Usage Policy](usage-policy.md) | The interim policy users agree to |
+| [B300 capacity simulation](../capacity_sim/b300/SIM_README.md) | Simulated requests per DGX B300 node for Qwen and DeepSeek (NVIDIA AIConfigurator, renamed AISimulate), with every setting, script and raw output. The numbers behind the capacity slide in the ACORC deck |
 
 ## Cluster guide
 

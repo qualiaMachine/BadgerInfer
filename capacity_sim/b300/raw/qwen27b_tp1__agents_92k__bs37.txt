@@ -1,0 +1,47 @@
+$ /home/claude/sim/venv/bin/aiconfigurator cli estimate --model-path Qwen/Qwen3.5-27B --isl 92000 --osl 1200 --prefix 82800 --bs 37 --tp 1 --system b300_sxm --backend vllm --backend-version 0.24.0 --estimate-mode agg --systems-paths default,/home/claude/sim/repo/src/aiconfigurator/systems --gemm-quant-mode fp8 --kvcache-quant-mode fp8
+
+14:07:33 [aiconfigurator] [W] [deprecation.py:39] `aiconfigurator cli estimate` is running from the deprecated AIConfigurator distribution, which is planned for removal in AIConfigurator 0.13.0. Install `aisimulate==0.12.0` and keep running `aiconfigurator cli estimate ...`; AISimulate preserves the established command name and arguments. Migration guide: https://github.com/ai-dynamo/aiconfigurator/blob/main/docs/aisimulate_migration.md
+14:07:33 [aiconfigurator] [I] [main.py:3154] Loading AIConfigurator version: 0.12.0
+14:07:33 [aiconfigurator] [I] [main.py:3155] Number of top configurations to output: 5 (change with --top-n)
+14:07:33 [aiconfigurator] [I] [main.py:2735] Estimating performance (agg) for Qwen/Qwen3.5-27B on b300_sxm (backend=vllm, tp=1, bs=37)
+14:07:33 [aiconfigurator] [I] [utils.py:1211] Quant inference result: quant_algo=None, kv_cache_quant_algo=None, quant_dynamic=None
+14:07:33 [aiconfigurator] [I] [utils.py:536] Multimodal model detected (Qwen3_5ForConditionalGeneration). Reading LLM parameters from 'text_config'.
+14:07:33 [aiconfigurator] [I] [utils.py:903] Qwen3.5 hybrid config: architecture=Qwen3_5ForConditionalGeneration, linear_attn_layers=48, full_attn_layers=16, num_experts=0
+14:07:33 [aiconfigurator] [I] [utils.py:1318] Loaded model config for Qwen/Qwen3.5-27B: architecture=Qwen3_5ForConditionalGeneration, layers=64, n=24, n_kv=4, d=256, hidden_size=5120, inter_size=17408, vocab=248320, context=262144, topk=0, num_experts=0, moe_inter_size=17408, extra_params=Qwen35Config(layer_types=('linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention', 'linear_attention', 'linear_attention', 'linear_attention', 'full_attention'), linear_num_key_heads=16, linear_key_head_dim=128, linear_num_value_heads=48, linear_value_head_dim=128, linear_conv_kernel_dim=4, topk=0, num_experts=0, moe_inter_size=17408, shared_expert_inter_size=0)
+14:07:34 [aiconfigurator] [I] [perf_database.py:1314] Loading database for system='b300_sxm', backend='vllm', version='0.24.0'
+14:07:35 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for mla_context_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/mla/trtllm/1.3.0rc20/mla_context_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:07:35 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for mla_generation_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/mla/trtllm/1.3.0rc20/mla_generation_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:07:35 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for dsa_context_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/sparse_attention/trtllm/1.3.0rc20/dsa_context_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:07:35 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for dsa_generation_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/sparse_attention/trtllm/1.3.0rc20/dsa_generation_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:07:38 [aiconfigurator] [I] [helpers.py:772] Resolved quant modes for Qwen3_5ForConditionalGeneration: gemm=GEMMQuantMode.fp8 moe=MoEQuantMode.bfloat16 kvcache=KVCacheQuantMode.fp8 fmha=FMHAQuantMode.bfloat16 comm=CommQuantMode.half
+
+============================================================
+  Performance Estimate (agg)
+============================================================
+  Model:            Qwen/Qwen3.5-27B
+  System:           b300_sxm
+  Backend:          vllm (0.24.0)
+------------------------------------------------------------
+  ISL:              92000
+  OSL:              1200
+  Prefix:           82800
+  Batch Size:       37
+  Context Tokens:   92000
+  TP Size:          1
+  PP Size:          1
+------------------------------------------------------------
+  TTFT:             721.507 ms
+  TPOT:             37.278 ms
+  Request Latency:  45418.285 ms
+  Power (per GPU):  unavailable (0.0% coverage)
+------------------------------------------------------------
+  tokens/s:         976.77
+  tokens/s/gpu:     976.77
+  tokens/s/user:    26.83
+  seq/s:            0.815
+  Concurrency:      37
+  Memory (GPU):     151.99 GB
+============================================================
+
+/home/claude/sim/venv/bin/aiconfigurator:6: DeprecationWarning: `aiconfigurator cli estimate` is running from the deprecated AIConfigurator distribution, which is planned for removal in AIConfigurator 0.13.0. Install `aisimulate==0.12.0` and keep running `aiconfigurator cli estimate ...`; AISimulate preserves the established command name and arguments. Migration guide: https://github.com/ai-dynamo/aiconfigurator/blob/main/docs/aisimulate_migration.md
+  sys.exit(main())

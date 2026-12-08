@@ -1,0 +1,25 @@
+config,case,target_tok_s_user,single_request_tok_s,single_request_mem_gb_per_gpu,max_bs_per_copy,copies_per_node,requests_per_node,ttft_ms,tok_s_user,mem_gb_per_gpu,limited_by,low_fidelity_fallback
+qwen27b_tp1,chat,50,86.89,31.22,121,8,968,161.658,50.17,53.93,speed per user,True
+qwen27b_tp1,chat,30,86.89,31.22,256,8,2048,178.195,31.8,79.48,,True
+qwen27b_tp1,long_requests,50,87.14,32.28,64,8,512,448.785,50.25,60.54,speed per user,True
+qwen27b_tp1,long_requests,30,87.14,32.28,128,8,1024,488.97,31.02,89.26,speed per user,True
+qwen27b_tp1,agents_92k,50,82.72,44.43,15,8,120,634.702,51.99,86.26,speed per user,True
+qwen27b_tp1,agents_92k,30,82.72,44.43,32,8,256,706.191,30.05,137.05,speed per user,True
+qwen27b_tp1,agents_128k,50,80.86,49.65,10,8,80,930.479,52.83,86.43,speed per user,True
+qwen27b_tp1,agents_128k,30,80.86,49.65,22,8,176,1036.15,30.01,135.46,speed per user,True
+dsv4flash_tp4ep4,chat,50,36.73,73.14,12,2,24,122.15,50.66,73.34,speed per user,True
+dsv4flash_tp4ep4,chat,30,36.73,73.14,160,2,320,171.904,30.85,76.08,speed per user,True
+dsv4flash_tp4ep4,long_requests,50,36.72,80.0,4,2,8,301.399,51.14,80.13,speed per user,True
+dsv4flash_tp4ep4,long_requests,30,36.72,80.0,112,2,224,450.257,30.6,84.78,speed per user,True
+dsv4flash_tp4ep4,agents_92k,50,36.55,162.27,,2,,,,,below target even at batch 1,True
+dsv4flash_tp4ep4,agents_92k,30,36.55,162.27,48,2,96,510.794,31.82,175.6,speed per user,True
+dsv4flash_tp4ep4,agents_128k,50,36.5,197.53,,2,,,,,below target even at batch 1,True
+dsv4flash_tp4ep4,agents_128k,30,36.5,197.53,32,2,64,731.441,31.3,209.55,speed per user,True
+dsv4flash_tp2ep2,chat,50,34.7,139.98,4,4,16,121.129,51.69,140.04,speed per user,True
+dsv4flash_tp2ep2,chat,30,34.7,139.98,112,4,448,188.768,30.03,142.1,speed per user,True
+dsv4flash_tp2ep2,long_requests,50,34.68,150.69,4,4,16,349.758,51.2,150.82,speed per user,True
+dsv4flash_tp2ep2,long_requests,30,34.68,150.69,80,4,320,504.224,31.66,154.13,speed per user,True
+dsv4flash_tp2ep2,agents_92k,50,,,,4,,,,,no valid run,True
+dsv4flash_tp2ep2,agents_92k,30,,,,4,,,,,no valid run,True
+dsv4flash_tp2ep2,agents_128k,50,,,,4,,,,,no valid run,True
+dsv4flash_tp2ep2,agents_128k,30,,,,4,,,,,no valid run,True

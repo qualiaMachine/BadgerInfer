@@ -1,0 +1,46 @@
+$ /home/claude/sim/venv/bin/aiconfigurator cli estimate --model-path deepseek-ai/DeepSeek-V4-Flash --isl 8000 --osl 2000 --prefix 0 --bs 256 --tp 2 --system b300_sxm --backend vllm --backend-version 0.24.0 --estimate-mode agg --systems-paths default,/home/claude/sim/repo/src/aiconfigurator/systems --etp 1 --ep 2 --gemm-quant-mode fp8_block --moe-quant-mode fp8_block --kvcache-quant-mode fp8
+
+14:03:08 [aiconfigurator] [W] [deprecation.py:39] `aiconfigurator cli estimate` is running from the deprecated AIConfigurator distribution, which is planned for removal in AIConfigurator 0.13.0. Install `aisimulate==0.12.0` and keep running `aiconfigurator cli estimate ...`; AISimulate preserves the established command name and arguments. Migration guide: https://github.com/ai-dynamo/aiconfigurator/blob/main/docs/aisimulate_migration.md
+14:03:08 [aiconfigurator] [I] [main.py:3154] Loading AIConfigurator version: 0.12.0
+14:03:08 [aiconfigurator] [I] [main.py:3155] Number of top configurations to output: 5 (change with --top-n)
+14:03:08 [aiconfigurator] [I] [main.py:2735] Estimating performance (agg) for deepseek-ai/DeepSeek-V4-Flash on b300_sxm (backend=vllm, tp=2, bs=256)
+14:03:08 [aiconfigurator] [I] [utils.py:1211] Quant inference result: quant_algo=fp8_block, kv_cache_quant_algo=None, quant_dynamic=True
+14:03:08 [aiconfigurator] [I] [utils.py:769] DeepSeek-V4 config: layers=43, swa_layers=2, csa_layers=21, hca_layers=20, hc_mult=4
+14:03:08 [aiconfigurator] [I] [utils.py:1318] Loaded model config for deepseek-ai/DeepSeek-V4-Flash: architecture=DeepseekV4ForCausalLM, layers=43, n=64, n_kv=1, d=512, hidden_size=4096, inter_size=0, vocab=129280, context=1048576, topk=6, num_experts=256, moe_inter_size=2048, extra_params=DeepSeekV4Config(q_lora_rank=1024, o_lora_rank=1024, o_groups=8, head_dim=512, qk_rope_head_dim=64, index_head_dim=128, index_n_heads=64, index_topk=512, sliding_window=128, compress_ratios=(0, 0, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4, 128, 4), compress_rope_theta=160000, num_hash_layers=3, hc_mult=4, hc_sinkhorn_iters=20, hc_eps=1e-06, n_shared_experts=1)
+14:03:10 [aiconfigurator] [I] [perf_database.py:1314] Loading database for system='b300_sxm', backend='vllm', version='0.24.0'
+14:03:10 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for mla_context_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/mla/trtllm/1.3.0rc20/mla_context_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:03:10 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for mla_generation_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/mla/trtllm/1.3.0rc20/mla_generation_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:03:10 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for dsa_context_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/sparse_attention/trtllm/1.3.0rc20/dsa_context_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:03:10 [aiconfigurator] [W] [perf_database.py:2629] Loading low-fidelity fallback rows for dsa_generation_module_perf.parquet from /home/claude/sim/venv/lib/python3.13/site-packages/aiconfigurator_core/systems/data/b300_sxm/sparse_attention/trtllm/1.3.0rc20/dsa_generation_module_perf.parquet. Queries returning these rows are framework-implicit and may differ from real backend behavior.
+14:03:12 [aiconfigurator] [W] [helpers.py:991] fmha_quant_mode=fp8 (inferred from the model checkpoint) has no 'deepseek_v4_context_module' perf data; falling back to bfloat16 FMHA data. Predictions are conservative if the deployed engine runs fp8 FMHA; set fmha_quant_mode explicitly to override.
+14:03:12 [aiconfigurator] [I] [helpers.py:772] Resolved quant modes for DeepseekV4ForCausalLM: gemm=GEMMQuantMode.fp8_block moe=MoEQuantMode.fp8_block kvcache=KVCacheQuantMode.fp8 fmha=FMHAQuantMode.bfloat16 comm=CommQuantMode.half
+
+============================================================
+  Performance Estimate (agg)
+============================================================
+  Model:            deepseek-ai/DeepSeek-V4-Flash
+  System:           b300_sxm
+  Backend:          vllm (0.24.0)
+------------------------------------------------------------
+  ISL:              8000
+  OSL:              2000
+  Batch Size:       256
+  Context Tokens:   8000
+  TP Size:          2
+  PP Size:          1
+------------------------------------------------------------
+  TTFT:             570.987 ms
+  TPOT:             57.826 ms
+  Request Latency:  116166.030 ms
+  Power (per GPU):  unavailable (0.0% coverage)
+------------------------------------------------------------
+  tokens/s:         4,405.28
+  tokens/s/gpu:     2,202.64
+  tokens/s/user:    17.29
+  seq/s:            2.204
+  Concurrency:      256
+  Memory (GPU):     161.81 GB
+============================================================
+
+/home/claude/sim/venv/bin/aiconfigurator:6: DeprecationWarning: `aiconfigurator cli estimate` is running from the deprecated AIConfigurator distribution, which is planned for removal in AIConfigurator 0.13.0. Install `aisimulate==0.12.0` and keep running `aiconfigurator cli estimate ...`; AISimulate preserves the established command name and arguments. Migration guide: https://github.com/ai-dynamo/aiconfigurator/blob/main/docs/aisimulate_migration.md
+  sys.exit(main())
