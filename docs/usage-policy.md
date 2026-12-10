@@ -43,7 +43,7 @@ doesn't wait.
 
 **Requests for new models are encouraged.** They tell us what to host
 next, and because most models only take GPU space while in use, adding
-one doesn't need a GPU of its own. Email Chris at
+one doesn't need a GPU of its own. Email
 [endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 ## Access: by request
@@ -63,6 +63,6 @@ advance. Expect enforced quotas before access opens more broadly.
 Standard UW-Madison responsible use policies apply. University research,
 instruction, and operational work only.
 
-**Questions / access requests:** email Chris at
+**Questions / access requests:** email
 [endemann@wisc.edu](mailto:endemann@wisc.edu), or Mike at DoIT — see
 [01 Access](01-access.md) for the onboarding flow.
