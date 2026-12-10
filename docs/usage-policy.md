@@ -64,5 +64,5 @@ Standard UW-Madison responsible use policies apply. University research,
 instruction, and operational work only.
 
 **Questions / access requests:** email
-[endemann@wisc.edu](mailto:endemann@wisc.edu), or Mike at DoIT — see
+[endemann@wisc.edu](mailto:endemann@wisc.edu) — see
 [01 Access](01-access.md) for the onboarding flow.
