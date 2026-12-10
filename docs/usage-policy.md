@@ -19,8 +19,32 @@ data use agreement.
 The pilot runs on 2 GPUs while expansion hardware is procured. Models
 may restart, swap, or go offline without notice.
 
-- Good fit: batch jobs, development, prototyping
-- Bad fit: anything user-facing or deadline-critical
+- Good fit: batch jobs, development, prototyping, scientific analyses
+- Bad fit: anything user-facing (24/7 support) or near a deadline
+
+## Models: one always on, many on demand
+
+The current catalogue, with what each model is for, is in the
+[README](../README.md#whats-hosted).
+
+One general-purpose workhorse stays loaded at all times. It's whichever
+model leads on general intelligence benchmarks while still fitting on a
+single GPU. Today that's `qwen3.8-27b`.
+
+Most other models scale to zero. They take GPU space only while someone
+is using them, and release it after a few minutes idle. That lets the
+pilot host far more models than its two GPUs could hold at once. The
+trade-off is the first request after a quiet period, which waits a few
+minutes while the model starts up. Set a client timeout of 300 seconds
+for these models.
+
+A model that sees steady use may move to always on, so its first caller
+doesn't wait.
+
+**Requests for new models are encouraged.** They tell us what to host
+next, and because most models only take GPU space while in use, adding
+one doesn't need a GPU of its own. Send requests to Chris or Mike, as
+below.
 
 ## Access: by request
 
