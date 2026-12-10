@@ -152,7 +152,7 @@ filtered by **NetID** at the Palo Alto firewall, not by IP range. Being on
 GlobalProtect is necessary but not sufficient: until someone's NetID is in
 the rule, their traffic never reaches the gateway.
 
-Send Mike the NetIDs of everyone who needs access and wait for the rule to
+Send the DoIT cluster admin the NetIDs of everyone who needs access and wait for the rule to
 commit. The `netid` column of your roster is exactly this list:
 
 ```powershell

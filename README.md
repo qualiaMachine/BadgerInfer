@@ -65,7 +65,7 @@ but it's worth sending a throwaway request a few minutes before a demo.
 That's the catalogue as of December 2026. It changes: check this page for
 the latest, or once you're connected, run the command under
 [Listing models](#listing-models) to see exactly what your key can call.
-Need a model that isn't hosted? Please ask. Email Chris at
+Need a model that isn't hosted? Please ask. Email
 [endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 Hardware today: one Dell PowerEdge node with two NVIDIA RTX PRO 6000
@@ -131,7 +131,8 @@ The VPN alone isn't enough: your NetID also has to be added to the
 gateway's firewall rule. That's arranged when you request a key, but it's
 a manual step with a lead time. If you're on the VPN and still get
 `Unable to connect to the remote server`, the rule probably isn't in
-place yet — email Chris.
+place yet — email
+[endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 ### Step 4 — Log in to 1Password in the shell
 
@@ -456,7 +457,7 @@ That shows your key's limits and what it's spent so far.
 
 Lost your key? Request a replacement through the
 [access form](https://forms.gle/vkcLzApNrX7KbkTP9). Anything else:
-contact Chris with the model name and the exact error text.
+email [endemann@wisc.edu](mailto:endemann@wisc.edu) with the model name and the exact error text.
 
 ### `op` won't sign in
 
@@ -467,10 +468,10 @@ Try these first:
 - On Windows, use PowerShell, not Git Bash.
 - Run `op signin` again, then `op whoami`.
 
-If none of these work, email Chris.
+If none of these work, email [endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 <details>
-<summary><b>Last resort, bad practice: entering the key by hand.</b> Only if the steps above failed and Chris can't help. Click to expand.</summary>
+<summary><b>Last resort, bad practice: entering the key by hand.</b> Only if the steps above failed and emailing us didn't help. Click to expand.</summary>
 
 <br>
 
@@ -516,7 +517,8 @@ If you need GPUs to train or fine-tune a model, submit the job to
 (HTCondor, 1–4 GPUs per job, no BadgerInfer account needed). The
 [GPU Lab](https://chtc.cs.wisc.edu/uw-research-computing/gpu-lab) page
 covers what's available and how to request it. If you've fine-tuned a
-model on CHTC and want it served through the gateway, ask Chris.
+model on CHTC and want it served through the gateway, email
+[endemann@wisc.edu](mailto:endemann@wisc.edu).
 
 **Please ask for models you need.** Requests tell us what to host next.
 Adding a model is a config change plus a pipeline deploy on our side,

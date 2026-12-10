@@ -33,7 +33,7 @@ Alto firewall are two independent layers — both have to be right for
 a non-RunAI caller to reach the endpoint. Which layers you actually
 need to touch depends on where the caller sits:
 
-| Situation | RunAI ingress (you) | Palo Alto firewall (DoIT cluster admin, Mike Cammilleri) |
+| Situation | RunAI ingress (you) | Palo Alto firewall (DoIT cluster admin) |
 |-----------|---------------------|----------------------------------------------------------|
 | **Human caller on VPN** (your laptop, a colleague's browser) | Toggle **External (Public access)** in **Endpoint > Access** to provision an `https://` URL | VPN already permitted to reach the cluster ingress — no ticket needed |
 | **Service-to-service caller in the data center** (an institutional app on another VLAN, not on VPN) | Same toggle, same URL | Cross-VLAN traffic blocked by default — ticket adds the caller's source IP → cluster ingress on 443. You can't add this rule yourself. |
@@ -167,7 +167,7 @@ calls from any client the firewall lets through.
 | Symptom | Likely cause |
 |---------|--------------|
 | `curl: (6) Could not resolve host` | Not on VPN, or DNS not refreshed after VPN connect. Reconnect the VPN client. |
-| `curl: (7) Failed to connect ... 443` | DNS resolved but VPN policy doesn't permit your laptop to reach the cluster ingress. Contact Mike. |
+| `curl: (7) Failed to connect ... 443` | DNS resolved but VPN policy doesn't permit your laptop to reach the cluster ingress. Email [endemann@wisc.edu](mailto:endemann@wisc.edu). |
 | HTTP 200 with an HTML body (RunAI UI's `<!DOCTYPE html>` shell, often ~2 KB, `Content-Type: text/html`) | URL is wrong — you've hit the cluster's UI hostname instead of the workload's Knative subdomain. Re-copy the URL from the workload's Connections panel; the right form is `https://<workload>-runai-<project>.<cluster-host>`. |
 | HTTP 503 / "no healthy upstream" | Workload pod hasn't passed readiness yet, or it's BackOff-restarting. Watch the **Pods** tab on the workload; if it's restart-looping, open the `user-container` logs to see why vLLM is exiting. |
 | HTTP 404 on `/v1/models` | You copied the UI URL but didn't append `/v1`. The OpenAI API is at `<base>/v1`. |
@@ -180,8 +180,9 @@ calls from any client the firewall lets through.
 > applies when a new external service (e.g. a Denodo server on a
 > separate VLAN) needs to be allowed through.
 
-Send the cluster admin (Mike) a short request with these four pieces
-of information so they can add a Palo Alto rule without a back-and-forth:
+Email [endemann@wisc.edu](mailto:endemann@wisc.edu) a short request with these four
+pieces of information, so the cluster admin can add a Palo Alto rule
+without a back-and-forth:
 
 | Item | Where you get it | Example |
 |------|------------------|---------|
@@ -199,7 +200,7 @@ laptop) to confirm.
 > shape, how the destination VIP is chosen for our RunAI ingress,
 > and any DNS/route considerations for cross-VLAN callers are
 > admin-side details that aren't captured here yet. After the next
-> live setup with Mike, fill this section in so future labs can
+> live setup with the cluster admin, fill this section in so future labs can
 > self-serve the request.
 
 ## Step E. Hand-off packet

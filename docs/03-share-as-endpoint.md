@@ -78,7 +78,7 @@ runs one shared endpoint (`qwen3--vl--32b--instruct-awq` for OCR).
 But this is the direction, and every endpoint a lab stands up under
 this doc's pattern is one less wheel that has to be reinvented when
 the cluster grows. If your use case would benefit from a specific
-model being available cluster-wide, tell Chris/Mike — that's how the
+model being available cluster-wide, email [endemann@wisc.edu](mailto:endemann@wisc.edu) — that's how the
 catalog gets prioritized.
 
 ## Step A. Deploy Qwen2.5-7B as a vLLM Inference workload
@@ -154,7 +154,7 @@ In the RunAI UI:
      > **`HF_HUB_OFFLINE=1` will hard-fail if `Qwen/Qwen2.5-7B-Instruct-AWQ`
      > isn't already cached on the `shared-models` volume — verify
      > with the listing cell from 02, and if it's missing email
-     > Chris/Mike to add it.**
+     > endemann@wisc.edu to add it.**
      > ```
      > Qwen/Qwen2.5-7B-Instruct-AWQ --quantization awq_marlin --dtype half --max-model-len 8192
      > ```
@@ -329,8 +329,8 @@ doesn't have headroom for many simultaneous catalog entries yet.
 Recreating the Inference workload from your saved settings takes a
 minute, so the cost of a delete-and-recreate cycle is small. If you
 find yourself recreating the same endpoint daily, that's a strong
-signal it should become a shared catalog entry — flag it to
-Chris/Mike (see the
+signal it should become a shared catalog entry — email
+[endemann@wisc.edu](mailto:endemann@wisc.edu) (see the
 [shared-endpoints catalog](#where-this-is-heading) up top).
 
 > **Why even configure autoscaling, then?** Because the underlying

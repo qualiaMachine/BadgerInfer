@@ -167,10 +167,10 @@ the cluster — likely some Qwen models, Jina V4, possibly a Qwen-VL,
 etc. If the cell prints nothing, the `shared-models` Data Volume
 didn't mount; check `Data & Storage > Data Volumes` in the RunAI UI.
 
-> **Need a model that isn't listed?** Email Chris or Mike at DoIT
-> (see [01 Access](01-access.md)) — adding a model to `shared-models`
+> **Need a model that isn't listed?** Email
+> [endemann@wisc.edu](mailto:endemann@wisc.edu) — adding a model to `shared-models`
 > is a quick admin task, much cheaper than every workload downloading
-> its own copy. Tell them the HuggingFace repo ID and your rough
+> its own copy. Include the HuggingFace repo ID and your rough
 > timeline.
 
 For the rest of this walkthrough we'll use `Qwen/Qwen2.5-7B-Instruct`
