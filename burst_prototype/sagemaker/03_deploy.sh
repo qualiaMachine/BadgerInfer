@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Starts the burst endpoint. Order matters for safety:
+#   1. Arm the dead-man's switch BEFORE anything that costs money.
+#   2. Create model, endpoint (min 0 instances), inference component.
+#   3. Add scale-to-zero (idle) and wake-on-request policies.
+# If any step fails, everything this script created is torn down, so a
+# half-built endpoint never sits there billing.
+source "$(dirname "$0")/common.sh"
+
+trap 'echo; echo "!! Deploy failed. Tearing down so nothing is left running."; "$HERE/teardown.sh"' ERR
+
+log "Checking the weights are in S3"
+aws s3 ls "s3://${BUCKET}/${WEIGHTS_DIR}/config.json" >/dev/null \
+  || { echo "No weights at s3://${BUCKET}/${WEIGHTS_DIR}/ — do step 4 first."; exit 1; }
+
+log "Arming dead-man's switch (${LIFETIME_HOURS} h)"
+arm_deadman "$LIFETIME_HOURS"
+
+log "Model ${MODEL}"
+aws sagemaker create-model --model-name "$MODEL" --execution-role-arn "$EXEC_ROLE_ARN" \
+  --primary-container "$(jq -cn --arg img "$SM_IMAGE" --arg s3 "s3://${BUCKET}/${WEIGHTS_DIR}/" --arg args "$VLLM_ARGS" \
+    '{Image:$img, Environment:{VLLM_ARGS:$args, HF_HUB_OFFLINE:"1"},
+      ModelDataSource:{S3DataSource:{S3Uri:$s3, S3DataType:"S3Prefix", CompressionType:"None"}}}')" >/dev/null
+
+log "Endpoint config ${ENDPOINT_CONFIG} (${INSTANCE_TYPE}, 0 to 1 instances)"
+aws sagemaker create-endpoint-config --endpoint-config-name "$ENDPOINT_CONFIG" \
+  --execution-role-arn "$EXEC_ROLE_ARN" \
+  --production-variants "[{\"VariantName\":\"AllTraffic\",\"InstanceType\":\"${INSTANCE_TYPE}\",\"InitialInstanceCount\":1,
+    \"ManagedInstanceScaling\":{\"Status\":\"ENABLED\",\"MinInstanceCount\":0,\"MaxInstanceCount\":1},
+    \"RoutingConfig\":{\"RoutingStrategy\":\"LEAST_OUTSTANDING_REQUESTS\"}}]" >/dev/null
+
+log "Endpoint ${ENDPOINT} (5-10 min)"
+aws sagemaker create-endpoint --endpoint-name "$ENDPOINT" --endpoint-config-name "$ENDPOINT_CONFIG" >/dev/null
+aws sagemaker wait endpoint-in-service --endpoint-name "$ENDPOINT"
+
+log "Inference component ${IC} (weights download + vLLM startup, 10-20 min)"
+aws sagemaker create-inference-component --inference-component-name "$IC" \
+  --endpoint-name "$ENDPOINT" --variant-name AllTraffic \
+  --specification "{\"ModelName\":\"${MODEL}\",
+    \"StartupParameters\":{\"ModelDataDownloadTimeoutInSeconds\":1800,\"ContainerStartupHealthCheckTimeoutInSeconds\":1800},
+    \"ComputeResourceRequirements\":{\"NumberOfAcceleratorDevicesRequired\":1,\"MinMemoryRequiredInMb\":16384}}" \
+  --runtime-config CopyCount=1 >/dev/null
+for _ in $(seq 1 90); do
+  s="$(aws sagemaker describe-inference-component --inference-component-name "$IC" --query InferenceComponentStatus --output text)"
+  echo "  $(date +%H:%M:%S) $s"
+  [ "$s" = InService ] && break
+  [ "$s" = Failed ] && { aws sagemaker describe-inference-component --inference-component-name "$IC" --query FailureReason --output text; false; }
+  sleep 30
+done
+[ "$s" = InService ]
+
+log "Scale to zero when idle"
+aws application-autoscaling register-scalable-target --service-namespace sagemaker \
+  --resource-id "inference-component/${IC}" \
+  --scalable-dimension sagemaker:inference-component:DesiredCopyCount \
+  --min-capacity 0 --max-capacity 1
+aws application-autoscaling put-scaling-policy --policy-name "$SCALE_IN_POLICY" \
+  --policy-type TargetTrackingScaling --service-namespace sagemaker \
+  --resource-id "inference-component/${IC}" \
+  --scalable-dimension sagemaker:inference-component:DesiredCopyCount \
+  --target-tracking-scaling-policy-configuration \
+  '{"PredefinedMetricSpecification":{"PredefinedMetricType":"SageMakerInferenceComponentInvocationsPerCopy"},"TargetValue":1,"ScaleInCooldown":300,"ScaleOutCooldown":300}' >/dev/null
+
+log "Wake on request"
+POLICY_ARN="$(aws application-autoscaling put-scaling-policy --policy-name "$SCALE_OUT_POLICY" \
+  --policy-type StepScaling --service-namespace sagemaker \
+  --resource-id "inference-component/${IC}" \
+  --scalable-dimension sagemaker:inference-component:DesiredCopyCount \
+  --step-scaling-policy-configuration \
+  '{"AdjustmentType":"ChangeInCapacity","MetricAggregationType":"Maximum","Cooldown":60,"StepAdjustments":[{"MetricIntervalLowerBound":0,"ScalingAdjustment":1}]}' \
+  --query PolicyARN --output text)"
+# AWS's example uses "> 1"; ">= 1" wakes on the first failed request, which
+# matters at test volumes.
+aws cloudwatch put-metric-alarm --alarm-name "$WAKE_ALARM" \
+  --alarm-description "Wake ${IC} when a request arrives at zero copies" \
+  --namespace AWS/SageMaker --metric-name NoCapacityInvocationFailures \
+  --dimensions "Name=InferenceComponentName,Value=${IC}" \
+  --statistic Sum --period 60 --evaluation-periods 1 --datapoints-to-alarm 1 \
+  --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold \
+  --alarm-actions "$POLICY_ARN"
+
+trap - ERR
+echo
+echo "Endpoint is up. It scales to zero after ~15-20 idle minutes and is"
+echo "deleted outright at the dead-man's switch time above."
+"$HERE/status.sh"

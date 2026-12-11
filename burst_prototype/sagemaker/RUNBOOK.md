@@ -1,0 +1,413 @@
+# Burst prototype: SageMaker scale-to-zero
+
+Prototype for sending the gateway's overflow to AWS **without changing the
+model**. The burst copy runs the pilot's exact weights
+(`qwen3.8-27b-nvfp4`), the same vLLM image (`v0.29.0`) and the same vLLM
+arguments, on the same GPU model (RTX PRO 6000 Blackwell, SageMaker
+`ml.g7e.2xlarge`).
+
+How traffic flows for the test model group `qwen3.8-27b-burst`:
+
+| Order | Where | What it's for |
+|-------|-------|---------------|
+| 1 | Pilot Qwen, capped at 2 requests/min | Normal traffic |
+| 2 | SageMaker endpoint | Overflow once the cap is hit |
+| 3 | Pilot Qwen, no cap | Catches overflow while SageMaker is waking up |
+
+When SageMaker has scaled to zero, the first overflow request fails there,
+the gateway moves it to order 3, and that failure wakes SageMaker. A few
+minutes later overflow lands on AWS.
+
+## What keeps it from running up a bill
+
+- **Scale to zero.** After about 15–20 idle minutes the endpoint drops to
+  0 instances and stops billing for compute.
+- **Dead-man's switch.** `03_deploy.sh` schedules deletion of the endpoint
+  `LIFETIME_HOURS` (default 4) after you start it. This is armed *before*
+  anything that costs money is created. Walk away and it's gone by then.
+  `./extend.sh 2` pushes it out 2 hours from now.
+- **Nightly backstop.** Every night at 2:00 Central the endpoint is deleted,
+  even if you kept extending.
+- **Failed deploy cleans up.** If any step of `03_deploy.sh` fails, it runs
+  `teardown.sh` so a half-built endpoint never sits there.
+- **Budget email.** Alerts at 50% and 100% of a monthly amount. Budgets lag
+  by hours, so this is for slow leaks.
+- **Max 1 instance.** About $4/hour on demand (check the price for your
+  region), so a 4-hour session costs under $20 even if it never idles.
+
+Run `./teardown.sh` when you're done for the day anyway. `./status.sh`
+shows what exists and when it will be deleted.
+
+## Before you start
+
+- **The 60-second limit is the go/no-go.** AWS says SageMaker containers
+  must answer within 60 seconds. A Qwen reasoning answer with a few
+  thousand tokens takes longer than that. Step 6 tests it straight away,
+  non-streamed and streamed. If both get cut off, stop there and run
+  `./destroy_all.sh`: SageMaker can't carry this traffic no matter what the
+  gateway does.
+- The gateway VM has to reach `runtime.sagemaker.<region>.amazonaws.com`
+  on 443.
+- Gateway keys aren't scoped by model, so any key can call
+  `qwen3.8-27b-burst`. Nobody knows it exists, and the dead-man's switch
+  caps the cost, but don't announce it.
+
+---
+
+## Step 1 — Request GPU quota (one time, takes hours to days)
+
+1. Log in to the AWS console with the funded account.
+2. Pick the region in the top bar. `us-east-1` is the default in
+   `burst.env`; G7e SageMaker inference is in the US regions plus a few
+   in Asia and Europe.
+3. Go to **Service Quotas > AWS services > Amazon SageMaker**.
+4. Search **`ml.g7e.2xlarge for endpoint usage`**. If the applied value is
+   0, click **Request increase at account level** and ask for **1**.
+
+Keep going with steps 2–5 while you wait. Step 5 needs the quota.
+
+## Step 2 — Open CloudShell and get the scripts
+
+1. In the AWS console, click the **CloudShell** icon (a `>_` box) in the
+   top bar. Same region as step 1.
+2. In CloudShell:
+
+```bash
+git clone https://github.com/qualiaMachine/BadgerInfer.git
+```
+
+```bash
+cd BadgerInfer/burst_prototype/sagemaker
+```
+
+3. Edit the settings. Change `REGION` if needed, and set `ALERT_EMAIL`
+   and `BUDGET_USD`:
+
+```bash
+nano burst.env
+```
+
+All later AWS commands run from this folder in CloudShell. If CloudShell
+times out, reopen it and `cd ~/BadgerInfer/burst_prototype/sagemaker`.
+
+## Step 3 — Budget, IAM, bucket, image (one time)
+
+```bash
+./00_budget.sh
+```
+
+Confirm the subscription email AWS sends you.
+
+```bash
+./01_iam.sh
+```
+
+This creates the S3 bucket, the ECR repo, two roles, two users and the
+nightly backstop. Each permission is limited to these named resources.
+
+```bash
+./02_image.sh
+```
+
+Copies `vllm/vllm-openai:v0.29.0` (amd64) into ECR, then changes only its
+entrypoint so it starts the way SageMaker expects. The layers aren't
+rebuilt. Takes about 5–10 minutes. Check that the printed "Original
+entrypoint" starts with `vllm`.
+
+## Step 4 — Copy the weights from the cluster to S3 (one time)
+
+The weights go from the shared-models PVC, so S3 gets exactly what the pilot
+serves.
+
+**4a. Make a short-lived upload key.** In CloudShell:
+
+```bash
+aws iam create-access-key --user-name badgerinfer-burst-uploader
+```
+
+Keep this output on screen. It's needed in 4c and deleted in 4e.
+
+**4b. Start an upload workspace on the cluster.** In PowerShell on your
+computer:
+
+```powershell
+cd $HOME\runai
+```
+
+```powershell
+.\runai-cli-amd64.exe login
+```
+
+```powershell
+.\runai-cli-amd64.exe workspace submit burst-upload -p shared-models -i amazon/aws-cli:latest --existing-pvc claimname=shared-model-repository-project-3w4iu,path=/mnt/shared-models --command -- sleep infinity
+```
+
+Wait until it shows Running:
+
+```powershell
+.\runai-cli-amd64.exe workspace list -p shared-models
+```
+
+Open a shell in it:
+
+```powershell
+.\runai-cli-amd64.exe workspace bash burst-upload -p shared-models
+```
+
+**4c. Upload.** In that shell, paste the two values from 4a and the bucket
+name `01_iam.sh` printed (`badgerinfer-burst-<account>-<region>`):
+
+```bash
+export AWS_ACCESS_KEY_ID=<AccessKeyId from 4a>
+export AWS_SECRET_ACCESS_KEY=<SecretAccessKey from 4a>
+export AWS_DEFAULT_REGION=us-east-1
+BUCKET=<bucket from step 3>
+```
+
+```bash
+ls /mnt/shared-models/qwen3.8-27b-nvfp4
+```
+
+```bash
+aws s3 sync /mnt/shared-models/qwen3.8-27b-nvfp4 s3://$BUCKET/qwen3.8-27b-nvfp4/
+```
+
+**4d. Check the sizes match.** Both numbers should be the same:
+
+```bash
+du -sb /mnt/shared-models/qwen3.8-27b-nvfp4
+```
+
+```bash
+aws s3 ls s3://$BUCKET/qwen3.8-27b-nvfp4/ --recursive --summarize | tail -2
+```
+
+Type `exit`, then delete the workspace:
+
+```powershell
+.\runai-cli-amd64.exe workspace delete burst-upload -p shared-models
+```
+
+**4e. Delete the upload key.** In CloudShell, using the AccessKeyId from 4a:
+
+```bash
+aws iam delete-access-key --user-name badgerinfer-burst-uploader --access-key-id <AccessKeyId from 4a>
+```
+
+## Step 5 — Start the endpoint (each test session)
+
+Needs the quota from step 1. In CloudShell:
+
+```bash
+./03_deploy.sh
+```
+
+Takes about 20–30 minutes: endpoint, weight download, vLLM startup. It
+prints the dead-man's switch time first. When it finishes it shows
+`./status.sh` with 1 instance and 1 copy.
+
+If it fails, it has already torn itself down. The vLLM log is in
+**CloudWatch > Log groups > `/aws/sagemaker/InferenceComponents/badgerinfer-burst-qwen38-ic`**.
+
+## Step 6 — Test the endpoint directly (go/no-go)
+
+```bash
+./test_direct.sh
+```
+
+Should print a short answer and `finish: "stop"`.
+
+Then the 60-second test. This asks for a long answer, which takes more than
+60 seconds at ~40–60 tokens/s:
+
+```bash
+./test_direct.sh long
+```
+
+```bash
+./test_direct.sh stream
+```
+
+Write down for each: did it finish, how long it took, and any error text.
+If both fail near 60 seconds, stop here and run `./teardown.sh`. The
+prototype has answered its main question.
+
+## Step 7 — Test the cold start directly
+
+Force it to zero copies instead of waiting 20 minutes:
+
+```bash
+aws sagemaker update-inference-component-runtime-config --inference-component-name badgerinfer-burst-qwen38-ic --desired-runtime-config CopyCount=0
+```
+
+Wait until `./status.sh` shows 0 copies (a minute or two), then:
+
+```bash
+./test_direct.sh
+```
+
+Write down the exact error. That's what the gateway will see during a cold
+start. This request also sets off the wake alarm. Run `./status.sh` every
+minute or two and note how long until copies is 1 again and
+`./test_direct.sh` answers. That's the cold-start time.
+
+## Step 8 — Gateway keys for GitLab
+
+In CloudShell:
+
+```bash
+aws iam create-access-key --user-name badgerinfer-burst-gateway
+```
+
+In the `se-litellm` GitLab project, **Settings > CI/CD > Variables > Add
+variable**. Add each as **Protected** and **Masked**:
+
+| Key | Value |
+|-----|-------|
+| `BURST_AWS_ACCESS_KEY_ID` | AccessKeyId from above |
+| `BURST_AWS_SECRET_ACCESS_KEY` | SecretAccessKey from above |
+| `BURST_AWS_REGION_NAME` | your region, e.g. `us-east-1` |
+
+This key can only invoke this one endpoint.
+
+## Step 9 — Gateway config (merge request on `se-litellm`)
+
+**`.gitlab-ci.yml`**, in the `deploy:vm` `.env` heredoc, add:
+
+```
+      BURST_AWS_ACCESS_KEY_ID=${BURST_AWS_ACCESS_KEY_ID}
+      BURST_AWS_SECRET_ACCESS_KEY=${BURST_AWS_SECRET_ACCESS_KEY}
+      BURST_AWS_REGION_NAME=${BURST_AWS_REGION_NAME}
+```
+
+**`config/litellm_config.yaml`**, under `model_list`. For orders 1 and 3,
+copy the `model`, `api_base` and `api_key` lines from your existing
+`qwen3.8-27b` entry:
+
+```yaml
+  # Burst prototype. Remove when the test is over.
+  - model_name: qwen3.8-27b-burst
+    litellm_params:
+      model: <same as qwen3.8-27b>
+      api_base: os.environ/RUNAI_QWEN38B_API_BASE
+      api_key: os.environ/RUNAI_QWEN38B_API_KEY
+      rpm: 2          # low on purpose, so the test overflows
+      order: 1
+    model_info:
+      id: burst-local-capped
+  - model_name: qwen3.8-27b-burst
+    litellm_params:
+      model: sagemaker_chat/badgerinfer-burst-qwen38
+      model_id: badgerinfer-burst-qwen38-ic     # inference component
+      hf_model_name: /mnt/shared-models/qwen3.8-27b-fp8
+      aws_access_key_id: os.environ/BURST_AWS_ACCESS_KEY_ID
+      aws_secret_access_key: os.environ/BURST_AWS_SECRET_ACCESS_KEY
+      aws_region_name: os.environ/BURST_AWS_REGION_NAME
+      order: 2
+    model_info:
+      id: burst-sagemaker
+  - model_name: qwen3.8-27b-burst
+    litellm_params:
+      model: <same as qwen3.8-27b>
+      api_base: os.environ/RUNAI_QWEN38B_API_BASE
+      api_key: os.environ/RUNAI_QWEN38B_API_KEY
+      order: 3
+    model_info:
+      id: burst-local-overflow
+```
+
+In `router_settings`, add:
+
+```yaml
+  enable_pre_call_checks: true   # makes the rpm cap a hard limit
+  fallbacks: [{"qwen3.8-27b-burst": ["qwen3.8-27b"]}]
+```
+
+`enable_pre_call_checks` applies to every model. It only skips a
+deployment that's over its rpm or context limit, and only the burst group
+has an rpm limit, so the other models shouldn't change.
+
+Merge, wait for the pipeline, then check health as usual (all models
+healthy, including the three burst entries).
+
+## Step 10 — Test bursting through the gateway
+
+From PowerShell on campus or GlobalProtect. `$k` is any gateway key.
+
+```powershell
+$k = op read "op://<vault>/<item>/credential"
+```
+
+```powershell
+$body = @{ model = "qwen3.8-27b-burst"; max_tokens = 500; messages = @(@{ role = "user"; content = "Say hello in five words." }) } | ConvertTo-Json -Depth 5
+```
+
+```powershell
+1..6 | ForEach-Object {
+  $t = Measure-Command { $r = Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body $body -Uri https://llm-gw01.doit.wisc.edu/v1/chat/completions -Headers @{ Authorization = "Bearer $k" } }
+  "{0}  {1}  {2:N1}s" -f $_, $r.Headers['x-litellm-model-id'], $t.TotalSeconds
+}
+```
+
+What to expect:
+
+- **SageMaker awake:** requests 1–2 show `burst-local-capped`, 3–6 show
+  `burst-sagemaker`.
+- **SageMaker at zero:** 3–6 show `burst-local-overflow`, and SageMaker
+  starts waking. Re-run the loop every few minutes; once it's awake, 3–6
+  show `burst-sagemaker`.
+
+Also check in the LiteLLM UI (**Logs**) that the SageMaker requests are
+attributed to your key.
+
+## Step 11 — Confirm it goes back to zero
+
+Stop sending requests. Run `./status.sh` every 5 minutes. Copies should
+drop to 0 after about 15–20 minutes, and instances to 0 a few minutes after
+that. Note the times.
+
+## Step 12 — Done
+
+For the day:
+
+```bash
+./teardown.sh
+```
+
+Next session, start again at step 5.
+
+End of the prototype:
+
+```bash
+./destroy_all.sh
+```
+
+Then delete the `BURST_*` GitLab variables and revert the gateway MR.
+
+## What to write down
+
+| Question | Answer |
+|----------|--------|
+| Long answer, not streamed: finished? time? | |
+| Long answer, streamed: finished? time? | |
+| Error at zero copies | |
+| Cold start: request to first answer from SageMaker | |
+| Gateway: overflow went to SageMaker when awake? | |
+| Gateway: overflow went to local while waking? | |
+| Idle to 0 instances | |
+| Cost for the session (Billing, next day) | |
+
+## Files
+
+| File | Runs | What it does |
+|------|------|--------------|
+| `burst.env` | — | Settings. No secrets. |
+| `00_budget.sh` | once | Monthly cost budget with email alerts |
+| `01_iam.sh` | once | Bucket, ECR repo, roles, users, nightly backstop |
+| `02_image.sh` | once | vLLM image into ECR with a SageMaker entrypoint |
+| `03_deploy.sh` | each session | Arms the dead-man's switch, then starts the endpoint |
+| `test_direct.sh` | testing | Calls the endpoint without the gateway |
+| `status.sh` | any time | What exists and when it gets deleted |
+| `extend.sh` | as needed | Pushes the dead-man's switch out |
+| `teardown.sh` | end of session | Deletes everything that bills by the hour |
+| `destroy_all.sh` | end of prototype | Deletes everything, IAM and budget included |
