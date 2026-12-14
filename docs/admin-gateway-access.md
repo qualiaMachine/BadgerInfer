@@ -465,15 +465,23 @@ Worth stating explicitly — each one is a support ticket otherwise:
 [open item](#known-limitations), so budgets on that model currently
 enforce nothing.
 
-**Start with no limits at all.**
+**Per-model limits that only apply when a model is busy are on.** Each
+key gets a share of each rate-limited model (`model_tpm_limit`). It can
+go past the share while the model has spare capacity, and gets 429s only
+once the model is busy. The provisioning script sets the share on new
+keys, and `--set-limits` updates existing ones. How the numbers were
+measured, and how to set them for a new model:
+[Gateway Rate Limits](rate-limits.md).
+
+**Leave the flat limits off.**
 
 | Limit | Value | Why |
 |-------|-------|-----|
 | `rpm_limit` | *(unset)* | Add when the dashboard shows a real problem, not before |
-| `tpm_limit` | *(unset)* | The better lever than rpm when it comes to that — see below |
+| `tpm_limit` | *(unset)* | Applies even when the model is idle; the per-model share above covers fairness |
 | `max_budget` | *(unset)* | Meaningless until pricing is verified |
 
-Leaving them unset is deliberate, not laziness:
+Leaving these unset is deliberate, not laziness:
 
 - **Attribution doesn't depend on them.** Every request is recorded
   against its key, user, team and model whether or not a limit exists,
@@ -508,9 +516,9 @@ When you do add a limit, two things to keep in mind:
 
 For real numbers rather than reasoning, run the load test below.
 
-If you're also load-testing (below), set these high or leave them off
-for the teams generating load — otherwise the gateway throttles the
-traffic before it reaches the endpoint and you measure LiteLLM, not
+If you're also load-testing (below), use a key with no limits. Leave it
+out of `--set-limits` with `'!<alias>'`. Otherwise the gateway throttles
+the traffic before it reaches the endpoint and you measure LiteLLM, not
 Knative.
 
 ## Monitoring usage (dashboard + Grafana)
@@ -560,7 +568,10 @@ The order that worked for `inkling-2-mini` in December 2026:
    (`healthy_count` should equal the number of models; a scale-to-zero
    model can fail the first check while it wakes) and one real chat
    request through the gateway.
-6. **Update the docs**: the README model table and the snapshot in
+6. **Set its rate limits**: measure throughput, add `tpm` to the model
+   block, and give the keys their share. Steps in
+   [Gateway Rate Limits](rate-limits.md#setting-limits-for-a-new-model).
+7. **Update the docs**: the README model table and the snapshot in
    [Step 4](#step-4--what-participants-get-hand-off).
 
 ## Load and autoscaling measurement (Run:ai)

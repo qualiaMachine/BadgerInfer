@@ -1,0 +1,158 @@
+# Gateway Rate Limits — Admin Notes
+
+How the per-key rate limits on the gateway work, how the numbers were
+picked, and how to set them for a new model.
+
+## How it works
+
+Each key gets a share of each busy model, counted in output tokens per
+minute. While the model has spare capacity, any key can go past its
+share. Once the model is busy, keys over their share get a 429 until the
+minute rolls over, and everyone else keeps their share.
+
+Two numbers per model, kept in two places:
+
+| Number | What it is | Where it lives |
+|---|---|---|
+| Model `tpm` | Output tokens per minute the model sustains with every slot busy. The limiter treats the model as busy past about two-thirds of this | `litellm_params` of the model's block in `config/litellm_config.yaml` (`se-litellm` repo). Changes by merge request |
+| Per-key share | `model_tpm_limit` on each key | Key rows in the gateway database. Set by `scripts/provision_gateway_keys.py`, from `KEY_MODEL_TPM_LIMIT` at the top of the script |
+
+A model with no `tpm` in the config isn't limited at all, whatever the
+keys say. A key with no share for a model isn't limited on it.
+
+The gateway settings that turn this on are already in the config
+(`dynamic_rate_limiter_v3`, `borrow_idle_capacity: ["key"]`,
+`token_rate_limit_type: output`). They need LiteLLM 1.111 or later and
+no license. Docs:
+[Dynamic rate limiting](https://docs.litellm.ai/docs/proxy/dynamic_rate_limit).
+
+Current values:
+
+| Model | Model `tpm` | Per-key share | Measured |
+|---|---|---|---|
+| `qwen4-35b-a3b` | 50000 | 12500 | ~905 output tok/s with all 8 slots busy, vLLM log, Dec 2026 |
+
+## Setting limits for a new model
+
+### 1. Measure output throughput with every slot busy
+
+You need generation (output) tokens per second while the workload runs
+as many requests as its `--max-num-seqs` allows. Use either source:
+
+- **The vLLM log.** In the Run:ai UI, open the workload's logs and look
+  for lines like
+
+  ```
+  Avg prompt throughput: ... tokens/s, Avg generation throughput: 905.2 tokens/s, Running: 8 reqs, Waiting: 0 reqs
+  ```
+
+  Take the generation throughput from lines where `Running` equals
+  `--max-num-seqs`. Use several lines in a row, not one. If nothing has
+  filled the model yet, use the benchmark.
+- **The benchmark.** Run [`capacity_bench/pilot/bench.py`](../capacity_bench/pilot/BENCH_README.md)
+  with `--concurrency` set to `--max-num-seqs`, and read
+  `output_tok_s_total` from that level in `summary.csv`.
+
+Use generation throughput, not prompt throughput. Prefill runs about ten
+times faster and the limiter doesn't count it.
+
+### 2. Work out the two numbers
+
+```
+model tpm      = generation tok/s × 60, less about 10%, to a round number
+per-key share  = model tpm ÷ 4
+```
+
+The 10% leaves headroom. A quarter per key means about four heavy users
+before anyone is throttled. One request at a time never reaches the
+share: a single stream runs at roughly 160 tok/s on the pilot GPUs,
+about 10K tokens a minute. Only a key running several requests in
+parallel goes over.
+
+For Qwen4: 905 × 60 = 54,300 a minute, so `tpm: 50000`, and the share
+is 12500.
+
+### 3. Add the model `tpm` to the gateway config
+
+In the `se-litellm` repo, add `tpm: <number>` to the model's
+`litellm_params` in `config/litellm_config.yaml`, with a comment saying
+where the number came from and when. Merge, and wait for the pipeline to
+finish.
+
+### 4. Give the keys their share
+
+Add the model to `KEY_MODEL_TPM_LIMIT` at the top of
+`scripts/provision_gateway_keys.py`, commit it, then apply it to the
+keys that already exist. Key values don't change, so nobody needs a new
+key.
+
+PowerShell:
+
+```powershell
+op signin
+```
+
+```powershell
+$env:LITELLM_MASTER_KEY = op read "op://BadgerBrain/LITELLM_MASTER_KEY/credential"
+```
+
+```powershell
+python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark'
+```
+
+That's a dry run: it lists each key and the limits it would get. Then:
+
+```powershell
+python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply
+```
+
+`'!capacity-benchmark'` leaves the benchmark key unlimited, so a later
+benchmark run measures the model, not the limiter. Add patterns to pick
+keys by alias, for example `'MLM26-*'`. A key's other per-model limits
+are kept.
+
+Keys minted after this get the share automatically.
+
+### 5. Check it
+
+Pick one key and look at it:
+
+```powershell
+$a = "<key alias>"
+```
+
+```powershell
+(Invoke-RestMethod "https://llm-gw01.doit.wisc.edu/key/list?return_full_object=true&size=100&key_alias=$a" -Headers @{ Authorization = "Bearer $env:LITELLM_MASTER_KEY" }).keys[0].metadata | ConvertTo-Json
+```
+
+`model_tpm_limit` should list the new model, next to the key's existing
+`team` and `netid`.
+
+## When to re-measure
+
+- `--max-num-seqs`, `--max-model-len`, the GPU share, the checkpoint or
+  the vLLM image changes.
+- Users report 429s while the vLLM log shows `Running` below
+  `--max-num-seqs`: the `tpm` is too low.
+- The vLLM log shows `Waiting` above 0 for long stretches with no 429s:
+  the `tpm` is too high.
+
+## Testing the limiter without a real model
+
+To check the limiter itself, for example after a LiteLLM upgrade, add a
+fake model to the config that answers instantly and uses no GPU:
+
+```yaml
+  - model_name: zz-limit-test
+    litellm_params:
+      model: openai/fake
+      api_key: fake
+      mock_response: "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+      tpm: 1000
+```
+
+Mint a key with `model_tpm_limit` `{"zz-limit-test": 200}` and send
+requests in a loop. It should keep going past 200 tokens and get a 429
+naming the saturated model at about 660, two-thirds of the 1000. If it
+stops at 200, borrowing is off. Remove the model and delete the key
+afterwards.

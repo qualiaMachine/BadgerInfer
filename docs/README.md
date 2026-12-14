@@ -10,6 +10,7 @@ don't need any of this. They start from the
 | Doc | Use it for |
 |-----|-----------|
 | [Handing Out BadgerInfer Access](admin-gateway-access.md) | Roster CSV → teams → keys → 1Password share links → email, plus autoscaling and load-testing notes |
+| [Gateway Rate Limits](rate-limits.md) | How per-key limits share a busy model, how the numbers were measured, and the steps to set them for a new model |
 | [Shared Model Catalogue](model-catalogue.md) | Draft: which models the pilot should host and what triggers a swap |
 | [Usage Policy](usage-policy.md) | The interim policy users agree to |
 | [B300 capacity simulation](../capacity_sim/b300/SIM_README.md) | Simulated requests per DGX B300 node for Qwen and DeepSeek (NVIDIA AIConfigurator, renamed AISimulate), with every setting, script and raw output. The numbers behind the capacity slide in the ACORC deck |
@@ -124,4 +125,4 @@ All apps use the same approach:
 |--------|---------|
 | `hardware_metrics.py` | GPU/energy profiling — VRAM, power draw, energy per request |
 | `provision_shared_models.py` | Download HuggingFace models to the shared PVC; `vram` subcommand estimates serving VRAM (weights + KV-cache/`--max-model-len` guidance) before you commit GPU quota |
-| `provision_gateway_keys.py` | Admin-only: create LiteLLM gateway teams and per-user keys from a roster CSV, filing each key in 1Password and emitting recipient-locked share links. See [Handing Out BadgerInfer Access](admin-gateway-access.md) |
+| `provision_gateway_keys.py` | Admin-only: create LiteLLM gateway teams and per-user keys from a roster CSV, filing each key in 1Password and emitting recipient-locked share links. `--set-limits` updates per-model rate limits on existing keys. See [Handing Out BadgerInfer Access](admin-gateway-access.md) and [Gateway Rate Limits](rate-limits.md) |

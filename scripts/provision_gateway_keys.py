@@ -43,6 +43,13 @@ Re-running is safe: anyone who already has a key item in the vault is
 skipped, so you can add rows to the roster and re-run to onboard only the
 new people.
 
+To change the per-model rate limits on keys that already exist (the key
+value stays the same, so nobody needs a new one), edit
+KEY_MODEL_TPM_LIMIT below and run:
+
+    python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark'
+    python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply
+
 Requires: python 3.9+. No pip installs.
 """
 
@@ -60,6 +67,17 @@ import urllib.request
 DEFAULT_GATEWAY = "https://llm-gw01.doit.wisc.edu"
 DEFAULT_VAULT = "BadgerBrain"
 DEFAULT_MASTER_KEY_REF = "op://BadgerBrain/LITELLM_MASTER_KEY/credential"
+
+# Each key's share of a rate-limited model, in output tokens per minute.
+# A key can go past its share while the model has spare capacity; once the
+# model is busy, keys over their share get 429s until the minute rolls
+# over. Only models with `tpm` set in the gateway config are limited at
+# all. New keys get these at --apply; existing keys get them with
+# --set-limits. How the numbers were picked, and how to add a model:
+# docs/rate-limits.md
+KEY_MODEL_TPM_LIMIT = {
+    "qwen4-35b-a3b": 12500,   # a quarter of the model's tpm (50000)
+}
 
 EXAMPLE_CSV = """\
 netid,team,email,rpm_limit,duration
@@ -383,17 +401,33 @@ def list_keys(gateway, master_key):
             raise Fatal(f"Unexpected /key/list response: {str(raw)[:300]}")
         for k in keys:
             if isinstance(k, dict):
+                meta = k.get("metadata") or {}
+                if isinstance(meta, str):
+                    try:
+                        meta = json.loads(meta)
+                    except ValueError:
+                        meta = {}
                 out.append({
                     "alias": k.get("key_alias") or "",
                     "token": k.get("token") or "",
                     "team_id": k.get("team_id") or "",
                     "user_id": k.get("user_id") or "",
+                    "model_tpm_limit": dict(meta.get("model_tpm_limit") or {}),
                 })
         total_pages = raw.get("total_pages") if isinstance(raw, dict) else None
         if not keys or total_pages is None or page >= int(total_pages):
             break
         page += 1
     return out
+
+
+def set_key_model_tpm_limit(gateway, master_key, token, limits):
+    """Replace a key's per-model tpm limits. /key/update stores them in the
+    key's metadata and keeps the rest of the metadata as it was. It
+    replaces the whole dict, so pass every model's limit, not just the
+    changed one. Takes the stored (hashed) token, like /key/delete."""
+    api(gateway, master_key, "/key/update",
+        {"key": token, "model_tpm_limit": limits})
 
 
 def delete_key(gateway, master_key, token):
@@ -440,6 +474,8 @@ def generate_key(gateway, master_key, netid, team_id, rpm, duration, team):
         payload["rpm_limit"] = int(rpm)
     if duration:
         payload["duration"] = duration
+    if KEY_MODEL_TPM_LIMIT:
+        payload["model_tpm_limit"] = dict(KEY_MODEL_TPM_LIMIT)
     # No "models" field: keys inherit the team's access, which is the whole
     # catalogue. Naming an access group that isn't in litellm_config.yaml
     # produces a key that is rejected on every call.
@@ -524,6 +560,13 @@ def main():
                    help="print an example roster CSV and exit")
     p.add_argument("--list", action="store_true",
                    help="print every key alias on the gateway and exit")
+    p.add_argument("--set-limits", nargs="*", metavar="PATTERN",
+                   help="give existing keys the per-model limits in "
+                        "KEY_MODEL_TPM_LIMIT, keeping any limits they have "
+                        "for other models. Optional glob patterns pick keys "
+                        "by alias, e.g. 'MLM26-*'; '!PATTERN' leaves keys "
+                        "out, e.g. '!capacity-benchmark'. Default is every "
+                        "key. Dry run unless --apply.")
     p.add_argument("--revoke", nargs="+", metavar="ALIAS",
                    help="delete these keys from the gateway and emit a "
                         "script that removes their 1Password items. Dry run "
@@ -590,7 +633,7 @@ def main():
         args.revoke = [item_title(r["team"].strip(), r["netid"].strip())
                        for r in filter_teams(read_roster(args.roster))]
 
-    if args.list or args.revoke:
+    if args.set_limits is not None or args.list or args.revoke:
         master_key = os.environ.get("LITELLM_MASTER_KEY", "").strip()
         if not master_key:
             raise Fatal(
@@ -599,6 +642,37 @@ def main():
                 "'op://BadgerBrain/LITELLM_MASTER_KEY/credential'"
             )
         keys = list_keys(args.gateway, master_key)
+
+        if args.set_limits is not None:
+            inc = [x for x in args.set_limits if not x.startswith("!")] or ["*"]
+            exc = [x[1:] for x in args.set_limits if x.startswith("!")]
+            picked = [k for k in keys if k["alias"]
+                      and any(fnmatch.fnmatchcase(k["alias"], x) for x in inc)
+                      and not any(fnmatch.fnmatchcase(k["alias"], x) for x in exc)]
+            changes = []
+            for k in sorted(picked, key=lambda k: k["alias"]):
+                new = {**k["model_tpm_limit"], **KEY_MODEL_TPM_LIMIT}
+                if new != k["model_tpm_limit"]:
+                    changes.append((k, new))
+            print(f"{len(picked)} key(s) match; {len(changes)} need a change.")
+            for k, new in changes:
+                print(f"  {k['alias']}: {k['model_tpm_limit'] or '(none)'} -> {new}")
+            if not changes:
+                return 0
+            if not args.apply:
+                print("\nDry run. Re-run with --apply to update these keys.")
+                return 0
+            failed = 0
+            for k, new in changes:
+                try:
+                    set_key_model_tpm_limit(args.gateway, master_key, k["token"], new)
+                    print(f"updated: {k['alias']}")
+                except Fatal as e:
+                    failed += 1
+                    print(f"FAILED: {k['alias']} -- {str(e).splitlines()[0]}")
+            print(f"\n{len(changes) - failed} key(s) updated. Key values are "
+                  "unchanged, so nobody needs a new key.")
+            return 1 if failed else 0
 
         if args.list:
             width = max((len(k["alias"]) for k in keys), default=5)
@@ -632,7 +706,7 @@ def main():
         return 0
 
     if not args.roster:
-        p.error("roster CSV required (or --example, --list, --revoke)")
+        p.error("roster CSV required (or --example, --list, --revoke, --set-limits)")
 
     rows = filter_teams(read_roster(args.roster))
 
@@ -697,6 +771,8 @@ def main():
     for r in todo:
         print(f"  + {r['netid']:<12} team={r['team']:<20} rpm={r.get('rpm_limit') or 'default'}"
               f" duration={r.get('duration') or 'none'}")
+    if todo and KEY_MODEL_TPM_LIMIT:
+        print(f"  each with model_tpm_limit {KEY_MODEL_TPM_LIMIT}")
     if skipped:
         where = args.vault if args.use_op else "the gateway"
         print(f"\nAlready have a key in {where} (skipping): "
