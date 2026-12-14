@@ -131,7 +131,18 @@ Keys minted after this get the share automatically.
 
 ### 5. Check it
 
-Pick one key and look at it:
+In the dashboard: **Virtual Keys**, click a key, then the **Settings**
+tab. Under **Rate Limits**, **Model TPM Limits** should list the model
+and its share, and **Metadata** should still show the key's `team` and
+`netid`.
+
+Or every key at once from PowerShell:
+
+```powershell
+(Invoke-RestMethod "https://llm-gw01.doit.wisc.edu/key/list?return_full_object=true&size=100" -Headers @{ Authorization = "Bearer $env:LITELLM_MASTER_KEY" }).keys | Select-Object key_alias, @{ n = "qwen4_tpm"; e = { $_.metadata.model_tpm_limit."qwen4-35b-a3b" } } | Sort-Object key_alias | Format-Table -AutoSize
+```
+
+Or one key in full:
 
 ```powershell
 $a = "<key alias>"
