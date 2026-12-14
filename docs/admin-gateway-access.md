@@ -669,9 +669,10 @@ MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit inkling2-mini-vllm \
 
 Replaced Qwen 3.8 27B as the general-purpose model. Below is
 the command the Run:ai UI shows for the running workload. The
-weights are a ModelOpt mixed-precision checkpoint
-(`/mnt/shared-models/qwen4-35b-a3b-nvfp4`): NVFP4 for the MoE expert
-layers, higher precision for the rest. `--quantization modelopt_mixed`
+weights are the `RadixArk/Qwen4-35B-A3B-NVFP4` checkpoint (ModelOpt
+0.48 mixed precision, 43.7 GiB, at
+`/mnt/shared-models/qwen4-35b-a3b-nvfp4`): NVFP4 for the MoE expert
+layers, BF16 for attention, embeddings and the vision encoder. `--quantization modelopt_mixed`
 reads that format. `--max-num-seqs 8` caps it at 8 requests at once,
 half of Inkling's 16.
 

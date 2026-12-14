@@ -35,7 +35,7 @@ Postman.
 
 | Model | Type | Availability | Precision | Use it for |
 |-------|------|-------------|-----------|-----------|
-| `qwen4-35b-a3b` | chat + vision | always on | 4-bit (NVFP4) expert layers, the rest 8- or 16-bit | General purpose: writing, reasoning, code, images, tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
+| `qwen4-35b-a3b` | chat + vision | always on | 4-bit (NVFP4) expert layers, the rest 16-bit (BF16) | General purpose: writing, reasoning, code, images, tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
 | `inkling-2-mini` | chat + vision | always on | 4-bit (NVFP4), some layers 8-bit (MXFP8) | Agentic coding and tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
 | `churro-3b` | chat + vision | **wakes on demand** | 16-bit (BF16) | OCR of historical documents and handwriting; send page images |
 | `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 16-bit (BF16) | 4096-dim vectors for search / RAG; handles text and images |
