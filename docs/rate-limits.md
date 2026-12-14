@@ -108,8 +108,24 @@ python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --ap
 
 `'!capacity-benchmark'` leaves the benchmark key unlimited, so a later
 benchmark run measures the model, not the limiter. Add patterns to pick
-keys by alias, for example `'MLM26-*'`. A key's other per-model limits
-are kept.
+keys by alias, for example `'MLM26-*'`. It only adds limits for models
+a key doesn't have one for, so a share you raised by hand stays raised.
+To change the share for a model on every key, edit
+`KEY_MODEL_TPM_LIMIT` and add `--overwrite`.
+
+App keys, where one key serves everyone using an app, get the same share
+as a person. If an app starts getting 429s, raise that key's share:
+
+```powershell
+$body = @{ key_alias = "<app key alias>"; model_tpm_limit = @{ "qwen4-35b-a3b" = 25000 } } | ConvertTo-Json
+```
+
+```powershell
+Invoke-RestMethod -Method Post -ContentType 'application/json' -Body $body -Uri https://llm-gw01.doit.wisc.edu/key/update -Headers @{ Authorization = "Bearer $env:LITELLM_MASTER_KEY" }
+```
+
+`model_tpm_limit` replaces the key's whole list, so include every model
+the key has a limit for.
 
 Keys minted after this get the share automatically.
 

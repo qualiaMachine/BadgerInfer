@@ -566,7 +566,12 @@ def main():
                         "for other models. Optional glob patterns pick keys "
                         "by alias, e.g. 'MLM26-*'; '!PATTERN' leaves keys "
                         "out, e.g. '!capacity-benchmark'. Default is every "
-                        "key. Dry run unless --apply.")
+                        "key. Only adds models a key has no limit for; "
+                        "add --overwrite to also reset existing values. "
+                        "Dry run unless --apply.")
+    p.add_argument("--overwrite", action="store_true",
+                   help="with --set-limits, replace a key's existing limit "
+                        "for a model with the one in KEY_MODEL_TPM_LIMIT")
     p.add_argument("--revoke", nargs="+", metavar="ALIAS",
                    help="delete these keys from the gateway and emit a "
                         "script that removes their 1Password items. Dry run "
@@ -651,7 +656,12 @@ def main():
                       and not any(fnmatch.fnmatchcase(k["alias"], x) for x in exc)]
             changes = []
             for k in sorted(picked, key=lambda k: k["alias"]):
-                new = {**k["model_tpm_limit"], **KEY_MODEL_TPM_LIMIT}
+                if args.overwrite:
+                    new = {**k["model_tpm_limit"], **KEY_MODEL_TPM_LIMIT}
+                else:
+                    # Keep a value someone set on purpose, e.g. a raised
+                    # share for an app key; only fill in missing models.
+                    new = {**KEY_MODEL_TPM_LIMIT, **k["model_tpm_limit"]}
                 if new != k["model_tpm_limit"]:
                     changes.append((k, new))
             print(f"{len(picked)} key(s) match; {len(changes)} need a change.")
