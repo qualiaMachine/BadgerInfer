@@ -62,7 +62,7 @@ $env:OPENAI_API_KEY = op read "op://<vault>/<benchmark key item>/credential"
 ```
 
 ```powershell
-uv run --python 3.12 --with httpx --with matplotlib bench.py --model qwen3.8-27b --note "off-hours, nothing else in the vLLM log"
+uv run --python 3.12 --with httpx --with matplotlib bench.py --model qwen4-35b-a3b --note "off-hours, nothing else in the vLLM log"
 ```
 
 Then the same for Inkling:
@@ -93,10 +93,8 @@ Python 3.11 or later is needed. `uv run --python 3.12` takes care of it.
 To measure the model without the gateway in the path, run it from a
 Run:ai workspace in the `shared-models` project. Use the workload's
 in-cluster address, for example
-`http://qwen38-27b-vllm.runai-shared-models.svc.cluster.local/v1`, and
-the model name the workload serves, which for Qwen is
-`/mnt/shared-models/qwen3.8-27b-fp8`. That name stays even though the
-weights are 4-bit.
+`http://qwen4-35b-vllm.runai-shared-models.svc.cluster.local/v1`, and
+the model name the workload serves, which for Qwen4 is `qwen4-35b-a3b`.
 
 ## What it writes
 

@@ -35,10 +35,13 @@ Postman.
 
 | Model | Type | Availability | Precision | Use it for |
 |-------|------|-------------|-----------|-----------|
-| `qwen3.8-27b` | chat | always on | 4-bit (NVFP4) | General text: writing, reasoning, code, summarization. Up to 250k tokens per request |
+| `qwen4-35b-a3b` | chat + vision | always on | 4-bit (NVFP4) expert layers, the rest 8- or 16-bit | General purpose: writing, reasoning, code, images, tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
 | `inkling-2-mini` | chat + vision | always on | 4-bit (NVFP4), some layers 8-bit (MXFP8) | Agentic coding and tool use. Reasoning model: set `max_tokens` to several thousand, or the thinking uses it all and the answer comes back empty. Up to 262k tokens per request, prompt and reply together |
 | `churro-3b` | chat + vision | **wakes on demand** | 16-bit (BF16) | OCR of historical documents and handwriting; send page images |
 | `qwen3-vl-embedding-8b` | embeddings | **wakes on demand** | 16-bit (BF16) | 4096-dim vectors for search / RAG; handles text and images |
+
+`qwen4-35b-a3b` replaced `qwen3.8-27b` in December 2026. Code that still
+names `qwen3.8-27b` gets a model-not-found error; change the model name.
 
 Precision is how a model's weights are stored. The 4-bit models use
 less GPU memory, which leaves room for longer contexts and more users,
@@ -47,7 +50,7 @@ versions. Keep that in mind when comparing results with published
 benchmark scores.
 
 **"Wakes on demand" means your first call can take a few minutes.** The
-pilot has two GPUs. `qwen3.8-27b` and `inkling-2-mini` stay loaded, and
+pilot has two GPUs. `qwen4-35b-a3b` and `inkling-2-mini` stay loaded, and
 the on-demand models share the remaining space and release it when
 idle. If you're the first
 person to prompt a sleeping model in a while, your request starts it up
@@ -318,12 +321,12 @@ and send the full list:
 
 ```python
 messages = [{"role": "user", "content": "Explain PCA in two sentences."}]
-resp = client.chat.completions.create(model="qwen3.8-27b", messages=messages)
+resp = client.chat.completions.create(model="qwen4-35b-a3b", messages=messages)
 reply = resp.choices[0].message.content
 
 messages.append({"role": "assistant", "content": reply})
 messages.append({"role": "user", "content": "Now give an example with gene expression data."})
-resp = client.chat.completions.create(model="qwen3.8-27b", messages=messages)
+resp = client.chat.completions.create(model="qwen4-35b-a3b", messages=messages)
 print(resp.choices[0].message.content)
 ```
 
@@ -356,7 +359,7 @@ to query the model you're looking for.
 **A. Default approach**
 ```python
 resp = client.chat.completions.create(
-    model="qwen3.8-27b",
+    model="qwen4-35b-a3b",
     messages=[
         {"role": "system", "content": "You are a concise assistant."},
         {"role": "user", "content": "Explain PCA in two sentences."},
@@ -369,7 +372,7 @@ print(resp.choices[0].message.content)
 
 ```python
 stream = client.chat.completions.create(
-    model="qwen3.8-27b",
+    model="qwen4-35b-a3b",
     messages=[{"role": "user", "content": "Write a haiku about badgers."}],
     stream=True,
 )

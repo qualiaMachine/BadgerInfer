@@ -1,5 +1,10 @@
 # Burst prototype: SageMaker scale-to-zero
 
+> **On hold.** Written for `qwen3.8-27b`, which was taken off the
+> cluster in December 2026 when `qwen4-35b-a3b` replaced it. To run it
+> against Qwen4, swap in its weights, image and vLLM arguments
+> (`burst.env`) and its gateway entry (step 9).
+
 Prototype for sending the gateway's overflow to AWS **without changing the
 model**. The burst copy runs the pilot's exact weights
 (`qwen3.8-27b-nvfp4`), the same vLLM image (`v0.29.0`) and the same vLLM

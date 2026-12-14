@@ -10,7 +10,7 @@ Writes a self-contained results folder: run_info.json (every setting),
 requests.csv (one row per request), summary.csv (one row per load level),
 BENCH_REPORT.md and, if matplotlib is installed, two plots.
 
-    uv run --with httpx --with matplotlib bench.py --model qwen3.8-27b
+    uv run --with httpx --with matplotlib bench.py --model qwen4-35b-a3b
 
 See BENCH_README.md for how to run it safely on the shared pilot GPUs.
 """
@@ -354,7 +354,7 @@ def write_report(out, info, summaries, plots, args):
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base-url", default="https://llm-gw01.doit.wisc.edu/v1")
-    ap.add_argument("--model", required=True, help="model name as the server lists it, e.g. qwen3.8-27b")
+    ap.add_argument("--model", required=True, help="model name as the server lists it, e.g. qwen4-35b-a3b")
     ap.add_argument("--api-key-env", default="OPENAI_API_KEY", help="environment variable holding the key")
     ap.add_argument("--shapes", default="chat,long_requests,agents_92k", help=f"comma list of {', '.join(SHAPES)}")
     ap.add_argument("--concurrency", default="1,2,4,8,12,16", help="comma list of requests at once")

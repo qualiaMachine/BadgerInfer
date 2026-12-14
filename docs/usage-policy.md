@@ -29,7 +29,8 @@ The current catalogue, with what each model is for, is in the
 
 One general-purpose workhorse stays loaded at all times. It's whichever
 model leads on general intelligence benchmarks while still fitting on a
-single GPU. Today that's `qwen3.8-27b`.
+single GPU. Today that's `qwen4-35b-a3b`, which replaced `qwen3.8-27b` in
+December 2026.
 
 Most other models scale to zero. They take GPU space only while someone
 is using them, and release it after a few minutes idle. That lets the

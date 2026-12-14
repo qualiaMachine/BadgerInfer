@@ -113,7 +113,7 @@ library(ellmer)
 
 chat <- chat_openai_compatible(
   base_url = "https://llm-gw01.doit.wisc.edu/v1",
-  model    = "qwen3.8-27b",
+  model    = "qwen4-35b-a3b",
   api_key  = Sys.getenv("OPENAI_API_KEY")
 )
 
@@ -137,7 +137,7 @@ gateway <- "https://llm-gw01.doit.wisc.edu/v1"
 key     <- Sys.getenv("OPENAI_API_KEY")
 stopifnot(nzchar(key))   # fails loudly if RStudio didn't inherit it
 
-chat <- function(prompt, model = "qwen3.8-27b") {
+chat <- function(prompt, model = "qwen4-35b-a3b") {
   resp <- request(paste0(gateway, "/chat/completions")) |>
     req_auth_bearer_token(key) |>
     req_timeout(300) |>                       # cold starts, see below

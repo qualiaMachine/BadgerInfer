@@ -400,13 +400,13 @@ client = OpenAI(base_url="https://llm-gw01.doit.wisc.edu/v1")
 print([m.id for m in client.models.list()])
 
 # Snapshot, Dec 2026:
-#   qwen3.8-27b            chat        general-purpose text
+#   qwen4-35b-a3b          chat+vision general purpose, tool use (262k ctx)
 #   inkling-2-mini         chat+vision agentic coding, tool use (262k ctx)
 #   churro-3b              chat+vision historical-document OCR
 #   qwen3-vl-embedding-8b  embeddings  4096-dim, multimodal
 
 resp = client.chat.completions.create(
-    model="qwen3-27b",
+    model="qwen4-35b-a3b",
     messages=[{"role": "user", "content": "hello"}],
 )
 print(resp.choices[0].message.content)
@@ -665,6 +665,36 @@ MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit inkling2-mini-vllm \
      --compilation-config.max_cudagraph_capture_size 16
 ```
 
+**Qwen4 35B-A3B — always on, pinned vLLM nightly (Dec 2026):**
+
+Replaced Qwen 3.8 27B as the general-purpose model. Below is
+the command the Run:ai UI shows for the running workload. The
+weights are a ModelOpt mixed-precision checkpoint
+(`/mnt/shared-models/qwen4-35b-a3b-nvfp4`): NVFP4 for the MoE expert
+layers, higher precision for the rest. `--quantization modelopt_mixed`
+reads that format. `--max-num-seqs 8` caps it at 8 requests at once,
+half of Inkling's 16.
+
+The generated command says `--preemptibility preemptible --priority low`,
+but the workload's General information panel shows **Preemptible: No**.
+Trust the panel, and match Inkling (`very-high`, `non-preemptible`) on
+the next redeploy.
+
+```bash
+MSYS_NO_PATHCONV=1 ./runai-cli-amd64.exe inference submit qwen4-35b-vllm -p shared-models \
+  -i vllm/vllm-openai:nightly-c6a0f5563f33f071335ab1956f5b27dbfa4b9102 --image-pull-policy Always \
+  --preemptibility preemptible --priority low \
+  --gpu-devices-request 1 --gpu-request-type portion --gpu-portion-request 0.70 \
+  --existing-pvc=claimname=shared-model-repository-project-3w4iu,path=/mnt/shared-models \
+  --serving-port=container=8123,protocol=http \
+  --initialization-timeout-seconds 1800 \
+  -- /mnt/shared-models/qwen4-35b-a3b-nvfp4 --host 0.0.0.0 --port 8123 --served-model-name qwen4-35b-a3b \
+     --dtype bfloat16 --tensor-parallel-size 1 --generation-config auto --gpu-memory-utilization 0.95 \
+     --max-model-len 262144 --enable-chunked-prefill --max-num-seqs 8 --max-num-batched-tokens 2048 \
+     --trust-remote-code --quantization modelopt_mixed --kv-cache-dtype fp8 --enable-prefix-caching \
+     --enable-prompt-tokens-details --reasoning-parser qwen4 --enable-auto-tool-choice --tool-call-parser qwen4
+```
+
 What these settings are protecting against:
 
 - **Keep the arguments close to the vLLM recipe.** The first deployment
@@ -727,10 +757,11 @@ PowerShell users: see the PowerShell notes in
   behind the gateway, `inkling-2-mini`, and the embedder **once the
   marathon starts**, since a RAG pipeline calls it inline.
 - **The project's GPU quota is fully booked when everything is awake.**
-  With every on-demand model running, the two cards fill exactly:
-  Qwen 0.85 + TrOCR 0.15 on one, Inkling 0.55 + embedder 0.25 +
-  CHURRO 0.20 on the other. Growing any always-on model means an
-  on-demand model may not fit when it wakes.
+  With every on-demand model running, the shares add up to 1.85 of the
+  project's 2.00: Qwen4 0.70, Inkling 0.55, embedder 0.25, CHURRO 0.20,
+  TrOCR 0.15. (Before December 2026, Qwen 3.8 at 0.85 filled the two
+  cards exactly.) Growing any always-on model means an on-demand model
+  may not fit when it wakes.
 
 ### What scale-to-zero feels like to a caller
 
