@@ -1,17 +1,15 @@
 # Burst prototype: SageMaker scale-to-zero
 
-> **On hold.** Written for `qwen3.8-27b`, which was taken off the
-> cluster in December 2026 when `qwen4-35b-a3b` replaced it. To run it
-> against Qwen4, swap in its weights, image and vLLM arguments
-> (`burst.env`) and its gateway entry (step 9).
-
 Prototype for sending the gateway's overflow to AWS **without changing the
-model**. The burst copy runs the pilot's exact weights
-(`qwen3.8-27b-nvfp4`), the same vLLM image (`v0.29.0`) and the same vLLM
-arguments, on the same GPU model (RTX PRO 6000 Blackwell, SageMaker
-`ml.g7e.2xlarge`).
+model**. The burst copy runs the pilot's exact `qwen4-35b-a3b`: the same
+weights (RadixArk NVFP4 checkpoint, `qwen4-35b-a3b-nvfp4`), the same pinned
+vLLM nightly image and the same vLLM arguments, on the same GPU model (RTX
+PRO 6000 Blackwell, SageMaker `ml.g7e.2xlarge`). The one difference is that
+it gets a whole GPU instead of the pilot's 70% share, so it has more room
+for context. Answers are the same.
 
-How traffic flows for the test model group `qwen3.8-27b-burst`:
+How traffic flows for the test model group `qwen4-35b-a3b-burst`. The
+real `qwen4-35b-a3b` that users call isn't touched:
 
 | Order | Where | What it's for |
 |-------|-------|---------------|
@@ -46,15 +44,16 @@ shows what exists and when it will be deleted.
 ## Before you start
 
 - **The 60-second limit is the go/no-go.** AWS says SageMaker containers
-  must answer within 60 seconds. A Qwen reasoning answer with a few
-  thousand tokens takes longer than that. Step 6 tests it straight away,
+  must answer within 60 seconds. Qwen4 writes about 160 tokens/s, so any
+  answer over about 10,000 tokens, reasoning included, takes longer than
+  that. Long agent turns do. Step 6 tests it straight away,
   non-streamed and streamed. If both get cut off, stop there and run
   `./destroy_all.sh`: SageMaker can't carry this traffic no matter what the
   gateway does.
 - The gateway VM has to reach `runtime.sagemaker.<region>.amazonaws.com`
   on 443.
 - Gateway keys aren't scoped by model, so any key can call
-  `qwen3.8-27b-burst`. Nobody knows it exists, and the dead-man's switch
+  `qwen4-35b-a3b-burst`. Nobody knows it exists, and the dead-man's switch
   caps the cost, but don't announce it.
 
 ---
@@ -114,10 +113,14 @@ nightly backstop. Each permission is limited to these named resources.
 ./02_image.sh
 ```
 
-Copies `vllm/vllm-openai:v0.29.0` (amd64) into ECR, then changes only its
+Copies the pinned `vllm/vllm-openai:nightly-c6a0f55…` image (amd64) into ECR, then changes only its
 entrypoint so it starts the way SageMaker expects. The layers aren't
 rebuilt. Takes about 5–10 minutes. Check that the printed "Original
 entrypoint" starts with `vllm`.
+
+If you ran this step before for qwen3.8, run `./01_iam.sh` and
+`./02_image.sh` again anyway: the permissions name the new endpoint and
+weights folder, and the image is different. Both are safe to re-run.
 
 ## Step 4 — Copy the weights from the cluster to S3 (one time)
 
@@ -170,21 +173,21 @@ BUCKET=<bucket from step 3>
 ```
 
 ```bash
-ls /mnt/shared-models/qwen3.8-27b-nvfp4
+ls /mnt/shared-models/qwen4-35b-a3b-nvfp4
 ```
 
 ```bash
-aws s3 sync /mnt/shared-models/qwen3.8-27b-nvfp4 s3://$BUCKET/qwen3.8-27b-nvfp4/
+aws s3 sync /mnt/shared-models/qwen4-35b-a3b-nvfp4 s3://$BUCKET/qwen4-35b-a3b-nvfp4/
 ```
 
 **4d. Check the sizes match.** Both numbers should be the same:
 
 ```bash
-du -sb /mnt/shared-models/qwen3.8-27b-nvfp4
+du -sb /mnt/shared-models/qwen4-35b-a3b-nvfp4
 ```
 
 ```bash
-aws s3 ls s3://$BUCKET/qwen3.8-27b-nvfp4/ --recursive --summarize | tail -2
+aws s3 ls s3://$BUCKET/qwen4-35b-a3b-nvfp4/ --recursive --summarize | tail -2
 ```
 
 Type `exit`, then delete the workspace:
@@ -212,7 +215,7 @@ prints the dead-man's switch time first. When it finishes it shows
 `./status.sh` with 1 instance and 1 copy.
 
 If it fails, it has already torn itself down. The vLLM log is in
-**CloudWatch > Log groups > `/aws/sagemaker/InferenceComponents/badgerinfer-burst-qwen38-ic`**.
+**CloudWatch > Log groups > `/aws/sagemaker/InferenceComponents/badgerinfer-burst-qwen4-ic`**.
 
 ## Step 6 — Test the endpoint directly (go/no-go)
 
@@ -222,8 +225,8 @@ If it fails, it has already torn itself down. The vLLM log is in
 
 Should print a short answer and `finish: "stop"`.
 
-Then the 60-second test. This asks for a long answer, which takes more than
-60 seconds at ~40–60 tokens/s:
+Then the 60-second test. This asks for a long answer, up to 16,000
+tokens, which takes well over 60 seconds at ~160 tokens/s:
 
 ```bash
 ./test_direct.sh long
@@ -242,7 +245,7 @@ prototype has answered its main question.
 Force it to zero copies instead of waiting 20 minutes:
 
 ```bash
-aws sagemaker update-inference-component-runtime-config --inference-component-name badgerinfer-burst-qwen38-ic --desired-runtime-config CopyCount=0
+aws sagemaker update-inference-component-runtime-config --inference-component-name badgerinfer-burst-qwen4-ic --desired-runtime-config CopyCount=0
 ```
 
 Wait until `./status.sh` shows 0 copies (a minute or two), then:
@@ -287,50 +290,55 @@ This key can only invoke this one endpoint.
 
 **`config/litellm_config.yaml`**, under `model_list`. For orders 1 and 3,
 copy the `model`, `api_base` and `api_key` lines from your existing
-`qwen3.8-27b` entry:
+`qwen4-35b-a3b` entry. Don't copy its `tpm` line:
 
 ```yaml
   # Burst prototype. Remove when the test is over.
-  - model_name: qwen3.8-27b-burst
+  - model_name: qwen4-35b-a3b-burst
     litellm_params:
-      model: <same as qwen3.8-27b>
-      api_base: os.environ/RUNAI_QWEN38B_API_BASE
-      api_key: os.environ/RUNAI_QWEN38B_API_KEY
+      model: openai/qwen4-35b-a3b
+      api_base: <same as qwen4-35b-a3b>
+      api_key: <same as qwen4-35b-a3b>
       rpm: 2          # low on purpose, so the test overflows
       order: 1
     model_info:
       id: burst-local-capped
-  - model_name: qwen3.8-27b-burst
+  - model_name: qwen4-35b-a3b-burst
     litellm_params:
-      model: sagemaker_chat/badgerinfer-burst-qwen38
-      model_id: badgerinfer-burst-qwen38-ic     # inference component
-      hf_model_name: /mnt/shared-models/qwen3.8-27b-fp8
+      model: sagemaker_chat/badgerinfer-burst-qwen4
+      model_id: badgerinfer-burst-qwen4-ic     # inference component
+      hf_model_name: qwen4-35b-a3b             # sent to vLLM as the model name
       aws_access_key_id: os.environ/BURST_AWS_ACCESS_KEY_ID
       aws_secret_access_key: os.environ/BURST_AWS_SECRET_ACCESS_KEY
       aws_region_name: os.environ/BURST_AWS_REGION_NAME
       order: 2
     model_info:
       id: burst-sagemaker
-  - model_name: qwen3.8-27b-burst
+  - model_name: qwen4-35b-a3b-burst
     litellm_params:
-      model: <same as qwen3.8-27b>
-      api_base: os.environ/RUNAI_QWEN38B_API_BASE
-      api_key: os.environ/RUNAI_QWEN38B_API_KEY
+      model: openai/qwen4-35b-a3b
+      api_base: <same as qwen4-35b-a3b>
+      api_key: <same as qwen4-35b-a3b>
       order: 3
     model_info:
       id: burst-local-overflow
 ```
 
-In `router_settings`, add:
+In `router_settings`, add these two lines under the existing ones:
 
 ```yaml
   enable_pre_call_checks: true   # makes the rpm cap a hard limit
-  fallbacks: [{"qwen3.8-27b-burst": ["qwen3.8-27b"]}]
+  fallbacks: [{"qwen4-35b-a3b-burst": ["qwen4-35b-a3b"]}]
 ```
 
-`enable_pre_call_checks` applies to every model. It only skips a
-deployment that's over its rpm or context limit, and only the burst group
-has an rpm limit, so the other models shouldn't change.
+`enable_pre_call_checks` applies to every model. It skips a deployment
+that's over its `rpm` or its context window. In LiteLLM's older code it
+doesn't check `tpm`, so Qwen4's `tpm: 50000` shouldn't turn into a hard cap
+for everyone. The current version is compiled and can't be read, so step
+10 checks it: normal `qwen4-35b-a3b` has to keep working.
+
+The per-key rate limits don't affect the test. Keys have a share for
+`qwen4-35b-a3b`, not for `qwen4-35b-a3b-burst`.
 
 Merge, wait for the pipeline, then check health as usual (all models
 healthy, including the three burst entries).
@@ -344,7 +352,7 @@ $k = op read "op://<vault>/<item>/credential"
 ```
 
 ```powershell
-$body = @{ model = "qwen3.8-27b-burst"; max_tokens = 500; messages = @(@{ role = "user"; content = "Say hello in five words." }) } | ConvertTo-Json -Depth 5
+$body = @{ model = "qwen4-35b-a3b-burst"; max_tokens = 500; messages = @(@{ role = "user"; content = "Say hello in five words." }) } | ConvertTo-Json -Depth 5
 ```
 
 ```powershell
@@ -364,6 +372,20 @@ What to expect:
 
 Also check in the LiteLLM UI (**Logs**) that the SageMaker requests are
 attributed to your key.
+
+Then check normal Qwen4 still works with the pre-call checks turned on:
+
+```powershell
+$body2 = @{ model = "qwen4-35b-a3b"; max_tokens = 500; messages = @(@{ role = "user"; content = "Say hello in five words." }) } | ConvertTo-Json -Depth 5
+```
+
+```powershell
+(Invoke-RestMethod -Method Post -ContentType 'application/json' -Body $body2 -Uri https://llm-gw01.doit.wisc.edu/v1/chat/completions -Headers @{ Authorization = "Bearer $k" }).choices[0].message.content
+```
+
+If that fails with "No deployments available", take
+`enable_pre_call_checks` out of the config right away and merge. Real
+users are affected.
 
 ## Step 11 — Confirm it goes back to zero
 

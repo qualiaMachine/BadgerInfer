@@ -8,8 +8,9 @@ T="$(mktemp -d)"
 
 case "${1:-short}" in
   short)  prompt="Say hello in five words."; max=2000; stream=false ;;
-  long)   prompt="Write a detailed 1500-word explanation of how TCP congestion control works."; max=6000; stream=false ;;
-  stream) prompt="Write a detailed 1500-word explanation of how TCP congestion control works."; max=6000; stream=true ;;
+  # Qwen4 writes ~160 tokens/s, so 16000 tokens takes well over 60 s.
+  long)   prompt="Write a detailed 5000-word explanation of how TCP congestion control works."; max=16000; stream=false ;;
+  stream) prompt="Write a detailed 5000-word explanation of how TCP congestion control works."; max=16000; stream=true ;;
   *) echo "usage: $0 [short|long|stream]"; exit 1 ;;
 esac
 
