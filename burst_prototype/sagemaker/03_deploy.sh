@@ -11,7 +11,19 @@
 # re-run (use extend.sh for that).
 source "$(dirname "$0")/common.sh"
 
-trap 'echo; echo "!! Deploy failed. Tearing down so nothing is left running."; "$HERE/teardown.sh"' ERR
+# On failure, print AWS's reason first: teardown deletes the endpoint, and
+# the reason goes with it.
+on_fail() {
+  echo
+  echo "!! Deploy failed. AWS's reason:"
+  aws sagemaker describe-endpoint --endpoint-name "$ENDPOINT" \
+    --query '{endpoint:EndpointStatus, reason:FailureReason}' --output table 2>/dev/null || true
+  aws sagemaker describe-inference-component --inference-component-name "$IC" \
+    --query '{component:InferenceComponentStatus, reason:FailureReason}' --output table 2>/dev/null || true
+  echo "Tearing down so nothing is left running."
+  "$HERE/teardown.sh"
+}
+trap on_fail ERR
 
 exists_model()    { aws sagemaker describe-model --model-name "$MODEL" >/dev/null 2>&1; }
 exists_cfg()      { aws sagemaker describe-endpoint-config --endpoint-config-name "$ENDPOINT_CONFIG" >/dev/null 2>&1; }
