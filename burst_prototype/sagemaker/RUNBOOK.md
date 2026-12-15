@@ -61,7 +61,7 @@ shows what exists and when it will be deleted.
 ## Step 1 — Request GPU quota (one time, takes hours to days)
 
 1. Log in to the AWS console with the funded account.
-2. Pick the region in the top bar. `us-east-1` is the default in
+2. Pick the region in the top bar. `us-east-2` (Ohio) is the default in
    `burst.env`; G7e SageMaker inference is in the US regions plus a few
    in Asia and Europe.
 3. Go to **Service Quotas > AWS services > Amazon SageMaker**.
@@ -168,7 +168,7 @@ name `01_iam.sh` printed (`badgerinfer-burst-<account>-<region>`):
 ```bash
 export AWS_ACCESS_KEY_ID=<AccessKeyId from 4a>
 export AWS_SECRET_ACCESS_KEY=<SecretAccessKey from 4a>
-export AWS_DEFAULT_REGION=us-east-1
+export AWS_DEFAULT_REGION=us-east-2
 BUCKET=<bucket from step 3>
 ```
 
@@ -274,7 +274,7 @@ variable**. Add each as **Protected** and **Masked**:
 |-----|-------|
 | `BURST_AWS_ACCESS_KEY_ID` | AccessKeyId from above |
 | `BURST_AWS_SECRET_ACCESS_KEY` | SecretAccessKey from above |
-| `BURST_AWS_REGION_NAME` | your region, e.g. `us-east-1` |
+| `BURST_AWS_REGION_NAME` | your region, e.g. `us-east-2` |
 
 This key can only invoke this one endpoint.
 
