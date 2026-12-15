@@ -47,12 +47,18 @@ exists_model && echo "  exists" || aws sagemaker create-model --model-name "$MOD
     '{Image:$img, Environment:{VLLM_ARGS:$args, HF_HUB_OFFLINE:"1"},
       ModelDataSource:{S3DataSource:{S3Uri:$s3, S3DataType:"S3Prefix", CompressionType:"None"}}}')" >/dev/null
 
-log "Endpoint config ${ENDPOINT_CONFIG} (${INSTANCE_TYPE}, 0 to 1 instances)"
+# Instance pools: AWS tries each type in INSTANCE_TYPES in order when the one
+# before it is out of capacity.
+log "Endpoint config ${ENDPOINT_CONFIG} (${INSTANCE_TYPES// / then }; 0 to 1 instances)"
 exists_cfg && echo "  exists" || aws sagemaker create-endpoint-config --endpoint-config-name "$ENDPOINT_CONFIG" \
   --execution-role-arn "$EXEC_ROLE_ARN" \
-  --production-variants "[{\"VariantName\":\"AllTraffic\",\"InstanceType\":\"${INSTANCE_TYPE}\",\"InitialInstanceCount\":1,
-    \"ManagedInstanceScaling\":{\"Status\":\"ENABLED\",\"MinInstanceCount\":0,\"MaxInstanceCount\":1},
-    \"RoutingConfig\":{\"RoutingStrategy\":\"LEAST_OUTSTANDING_REQUESTS\"}}]" >/dev/null
+  --production-variants "$(jq -cn --arg types "$INSTANCE_TYPES" --argjson timeout "$CAPACITY_TIMEOUT_S" '
+    [{VariantName:"AllTraffic", InitialInstanceCount:1,
+      InstancePools:($types | split(" ") | map(select(. != "")) | to_entries
+                     | map({InstanceType:.value, Priority:(.key + 1)})),
+      VariantInstanceProvisionTimeoutInSeconds:$timeout,
+      ManagedInstanceScaling:{Status:"ENABLED", MinInstanceCount:0, MaxInstanceCount:1},
+      RoutingConfig:{RoutingStrategy:"LEAST_OUTSTANDING_REQUESTS"}}]')" >/dev/null
 
 log "Endpoint ${ENDPOINT} (5-10 min)"
 exists_endpoint && echo "  exists, waiting for it" \

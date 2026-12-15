@@ -65,8 +65,14 @@ shows what exists and when it will be deleted.
    `burst.env`; G7e SageMaker inference is in the US regions plus a few
    in Asia and Europe.
 3. Go to **Service Quotas > AWS services > Amazon SageMaker**.
-4. Search **`ml.g7e.2xlarge for endpoint usage`**. If the applied value is
-   0, click **Request increase at account level** and ask for **1**.
+4. Search **`g7e`** and look at the **`for endpoint usage`** rows for
+   `ml.g7e.2xlarge`, `ml.g7e.4xlarge` and `ml.g7e.8xlarge`. Any that show
+   0: click **Request increase at account level** and ask for **1**.
+
+   The deploy asks for the 2xlarge first and falls back to the 4xlarge, then
+   the 8xlarge, when AWS is out of capacity. All three have the same single
+   RTX PRO 6000, so the model is identical; the bigger ones cost more per
+   hour. The list is `INSTANCE_TYPES` in `burst.env`.
 
 Keep going with steps 2–5 while you wait. Step 5 needs the quota.
 
@@ -209,7 +215,11 @@ Takes about 20–30 minutes: endpoint, weight download, vLLM startup. It
 prints the dead-man's switch time first. When it finishes it shows
 `./status.sh` with 1 instance and 1 copy.
 
-If it fails, it has already torn itself down. The vLLM log is in
+`./status.sh` shows which size AWS gave you on the "running on" line.
+
+If it fails, it prints AWS's reason and tears itself down.
+`InsufficientInstanceCapacity` means AWS had none of the sizes free in this
+region: try again later (mornings are usually easier). The vLLM log is in
 **CloudWatch > Log groups > `/aws/sagemaker/InferenceComponents/badgerinfer-burst-qwen4-ic`**.
 
 ## Step 6 — Test the endpoint directly (go/no-go)
