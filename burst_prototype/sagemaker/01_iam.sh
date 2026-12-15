@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# One time. Creates the S3 bucket, the ECR repo, two roles and two users:
+# One time. Creates the S3 bucket, the ECR repo and four roles:
 #   - SageMaker execution role: read the weights, pull the image, write logs
 #   - Scheduler role: may only delete this endpoint and its inference component
-#   - Gateway user: may only invoke this endpoint (its keys go in GitLab)
-#   - Uploader user: may only write the weights prefix (keys deleted after upload)
-# Safe to re-run; existing items are skipped.
+#   - Gateway role: may only invoke this endpoint
+#   - Uploader role: may only write the weights prefix
+# The gateway and uploader are roles, not IAM users: the UW organization
+# blocks creating IAM users (no long-lived keys). creds.sh hands out
+# 1-hour credentials for them. Safe to re-run; existing items are skipped.
 source "$(dirname "$0")/common.sh"
 T="$(mktemp -d)"
 
@@ -25,9 +27,12 @@ make_role() {  # name, service principal, policy file
     --assume-role-policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"$2\"},\"Action\":\"sts:AssumeRole\"}]}" >/dev/null
   aws iam put-role-policy --role-name "$1" --policy-name "$1" --policy-document "file://$3"
 }
-make_user() {  # name, policy file
-  aws iam get-user --user-name "$1" >/dev/null 2>&1 || aws iam create-user --user-name "$1" >/dev/null
-  aws iam put-user-policy --user-name "$1" --policy-name "$1" --policy-document "file://$2"
+# A role people in this account can assume (with their own permission to
+# call sts:AssumeRole), for short-lived credentials from creds.sh.
+make_account_role() {  # name, policy file
+  aws iam get-role --role-name "$1" >/dev/null 2>&1 || aws iam create-role --role-name "$1" \
+    --assume-role-policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::${ACCOUNT_ID}:root\"},\"Action\":\"sts:AssumeRole\"}]}" >/dev/null
+  aws iam put-role-policy --role-name "$1" --policy-name "$1" --policy-document "file://$2"
 }
 
 log "Role ${EXEC_ROLE}"
@@ -52,23 +57,23 @@ cat > "$T/sched.json" <<EOF
 EOF
 make_role "$SCHED_ROLE" scheduler.amazonaws.com "$T/sched.json"
 
-log "User ${GATEWAY_USER}"
+log "Role ${GATEWAY_ROLE}"
 cat > "$T/gw.json" <<EOF
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":["sagemaker:InvokeEndpoint","sagemaker:InvokeEndpointWithResponseStream"],
   "Resource":["${SM_ARN}:endpoint/${ENDPOINT}","${SM_ARN}:inference-component/${IC}"]}
 ]}
 EOF
-make_user "$GATEWAY_USER" "$T/gw.json"
+make_account_role "$GATEWAY_ROLE" "$T/gw.json"
 
-log "User ${UPLOADER_USER}"
+log "Role ${UPLOADER_ROLE}"
 cat > "$T/up.json" <<EOF
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:AbortMultipartUpload"],"Resource":"arn:aws:s3:::${BUCKET}/${WEIGHTS_DIR}/*"},
  {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":"arn:aws:s3:::${BUCKET}"}
 ]}
 EOF
-make_user "$UPLOADER_USER" "$T/up.json"
+make_account_role "$UPLOADER_ROLE" "$T/up.json"
 
 log "Scheduler group ${SCHED_GROUP}"
 aws scheduler get-schedule-group --name "$SCHED_GROUP" >/dev/null 2>&1 \

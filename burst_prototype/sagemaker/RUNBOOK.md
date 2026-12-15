@@ -106,8 +106,12 @@ Confirm the subscription email AWS sends you.
 ./01_iam.sh
 ```
 
-This creates the S3 bucket, the ECR repo, two roles, two users and the
-nightly backstop. Each permission is limited to these named resources.
+This creates the S3 bucket, the ECR repo, four roles and the nightly
+backstop. Each permission is limited to these named resources.
+
+The UW AWS organization blocks creating IAM users, so there are no
+long-lived access keys. The uploader and gateway are roles instead, and
+`./creds.sh` hands out 1-hour credentials for them when needed.
 
 ```bash
 ./02_image.sh
@@ -127,13 +131,14 @@ weights folder, and the image is different. Both are safe to re-run.
 The weights go from the shared-models PVC, so S3 gets exactly what the pilot
 serves.
 
-**4a. Make a short-lived upload key.** In CloudShell:
+**4a. Get 1-hour upload credentials.** In CloudShell:
 
 ```bash
-aws iam create-access-key --user-name badgerinfer-burst-uploader
+./creds.sh uploader
 ```
 
-Keep this output on screen. It's needed in 4c and deleted in 4e.
+Keep this output on screen; you paste it in 4c. Do 4b and 4c within the
+hour. If they expire, run it again and paste the new lines.
 
 **4b. Start an upload workspace on the cluster.** In PowerShell on your
 computer:
@@ -162,15 +167,8 @@ Open a shell in it:
 .\runai-cli-amd64.exe workspace bash burst-upload -p shared-models
 ```
 
-**4c. Upload.** In that shell, paste the two values from 4a and the bucket
-name `01_iam.sh` printed (`badgerinfer-burst-<account>-<region>`):
-
-```bash
-export AWS_ACCESS_KEY_ID=<AccessKeyId from 4a>
-export AWS_SECRET_ACCESS_KEY=<SecretAccessKey from 4a>
-export AWS_DEFAULT_REGION=us-east-2
-BUCKET=<bucket from step 3>
-```
+**4c. Upload.** In that shell, paste the lines `./creds.sh uploader`
+printed in 4a, from `export AWS_ACCESS_KEY_ID=` through `BUCKET=`. Then:
 
 ```bash
 ls /mnt/shared-models/qwen4-35b-a3b-nvfp4
@@ -196,11 +194,8 @@ Type `exit`, then delete the workspace:
 .\runai-cli-amd64.exe workspace delete burst-upload -p shared-models
 ```
 
-**4e. Delete the upload key.** In CloudShell, using the AccessKeyId from 4a:
-
-```bash
-aws iam delete-access-key --user-name badgerinfer-burst-uploader --access-key-id <AccessKeyId from 4a>
-```
+The upload credentials expire on their own within the hour. Nothing to
+delete.
 
 ## Step 5 — Start the endpoint (each test session)
 
@@ -259,24 +254,34 @@ start. This request also sets off the wake alarm. Run `./status.sh` every
 minute or two and note how long until copies is 1 again and
 `./test_direct.sh` answers. That's the cold-start time.
 
-## Step 8 — Gateway keys for GitLab
+## Step 8 — Gateway credentials for GitLab
 
 In CloudShell:
 
 ```bash
-aws iam create-access-key --user-name badgerinfer-burst-gateway
+./creds.sh gateway
 ```
 
 In the `se-litellm` GitLab project, **Settings > CI/CD > Variables > Add
-variable**. Add each as **Protected** and **Masked**:
+variable**. Add each value it printed as **Protected** and **Masked**:
 
 | Key | Value |
 |-----|-------|
-| `BURST_AWS_ACCESS_KEY_ID` | AccessKeyId from above |
-| `BURST_AWS_SECRET_ACCESS_KEY` | SecretAccessKey from above |
-| `BURST_AWS_REGION_NAME` | your region, e.g. `us-east-2` |
+| `BURST_AWS_ACCESS_KEY_ID` | from `creds.sh` |
+| `BURST_AWS_SECRET_ACCESS_KEY` | from `creds.sh` |
+| `BURST_AWS_SESSION_TOKEN` | from `creds.sh` |
+| `BURST_AWS_REGION_NAME` | `us-east-2` |
 
-This key can only invoke this one endpoint.
+These can only invoke this one endpoint, and they **expire after 1
+hour**. After that the gateway's SageMaker requests fail, and overflow
+goes back to the pilot (order 3), so users aren't affected. For another
+hour of testing, run `./creds.sh gateway` again, update the first three
+variables, and re-run the pipeline's deploy job. Step 9 only needs doing
+once.
+
+1 hour is fine for a test, not for real use. A permanent setup needs
+credentials the gateway VM can refresh by itself (IAM Roles Anywhere, set
+up on the VM), or an exception from the AWS organization admins.
 
 ## Step 9 — Gateway config (merge request on `se-litellm`)
 
@@ -285,6 +290,7 @@ This key can only invoke this one endpoint.
 ```
       BURST_AWS_ACCESS_KEY_ID=${BURST_AWS_ACCESS_KEY_ID}
       BURST_AWS_SECRET_ACCESS_KEY=${BURST_AWS_SECRET_ACCESS_KEY}
+      BURST_AWS_SESSION_TOKEN=${BURST_AWS_SESSION_TOKEN}
       BURST_AWS_REGION_NAME=${BURST_AWS_REGION_NAME}
 ```
 
@@ -310,6 +316,7 @@ copy the `model`, `api_base` and `api_key` lines from your existing
       hf_model_name: qwen4-35b-a3b             # sent to vLLM as the model name
       aws_access_key_id: os.environ/BURST_AWS_ACCESS_KEY_ID
       aws_secret_access_key: os.environ/BURST_AWS_SECRET_ACCESS_KEY
+      aws_session_token: os.environ/BURST_AWS_SESSION_TOKEN
       aws_region_name: os.environ/BURST_AWS_REGION_NAME
       order: 2
     model_info:
@@ -430,7 +437,8 @@ Then delete the `BURST_*` GitLab variables and revert the gateway MR.
 |------|------|--------------|
 | `burst.env` | — | Settings. No secrets. |
 | `00_budget.sh` | once | Monthly cost budget with email alerts |
-| `01_iam.sh` | once | Bucket, ECR repo, roles, users, nightly backstop |
+| `01_iam.sh` | once | Bucket, ECR repo, roles, nightly backstop |
+| `creds.sh` | as needed | 1-hour credentials for the uploader or gateway role |
 | `02_image.sh` | once | vLLM image into ECR with a SageMaker entrypoint |
 | `03_deploy.sh` | each session | Arms the dead-man's switch, then starts the endpoint |
 | `test_direct.sh` | testing | Calls the endpoint without the gateway |

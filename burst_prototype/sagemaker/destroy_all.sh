@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End of the prototype: teardown.sh, then the bucket, image, schedules,
-# IAM roles and users (with their keys), and the budget.
+# IAM roles, and the budget.
 set +e
 source "$(dirname "$0")/common.sh"
 set +e
@@ -18,14 +18,7 @@ aws s3api delete-bucket --bucket "$BUCKET"
 aws ecr delete-repository --repository-name "$ECR_REPO" --force >/dev/null
 
 log "IAM"
-for u in "$GATEWAY_USER" "$UPLOADER_USER"; do
-  for k in $(aws iam list-access-keys --user-name "$u" --query 'AccessKeyMetadata[].AccessKeyId' --output text 2>/dev/null); do
-    aws iam delete-access-key --user-name "$u" --access-key-id "$k"
-  done
-  aws iam delete-user-policy --user-name "$u" --policy-name "$u" 2>/dev/null
-  aws iam delete-user --user-name "$u" 2>/dev/null
-done
-for r in "$EXEC_ROLE" "$SCHED_ROLE"; do
+for r in "$EXEC_ROLE" "$SCHED_ROLE" "$GATEWAY_ROLE" "$UPLOADER_ROLE"; do
   aws iam delete-role-policy --role-name "$r" --policy-name "$r" 2>/dev/null
   aws iam delete-role --role-name "$r" 2>/dev/null
 done
