@@ -3,7 +3,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$HERE/burst.env"
-export AWS_DEFAULT_REGION="$REGION"
+# CloudShell sets AWS_REGION to its own region, and that beats
+# AWS_DEFAULT_REGION, so set both: burst.env decides, not the console.
+export AWS_DEFAULT_REGION="$REGION" AWS_REGION="$REGION"
 export AWS_PAGER=""
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"

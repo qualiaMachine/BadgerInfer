@@ -9,6 +9,11 @@
 # 1-hour credentials for them. Safe to re-run; existing items are skipped.
 source "$(dirname "$0")/common.sh"
 T="$(mktemp -d)"
+# Role policies cover this setup's resources in ANY region, so running this
+# again for a second region (when the first is out of GPUs) doesn't cut off
+# the first. Names still pin them to this prototype's bucket/repo/endpoint.
+ANY_BUCKETS="arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-*"
+SM_ANY="arn:aws:sagemaker:*:${ACCOUNT_ID}"
 
 log "S3 bucket s3://${BUCKET}"
 if ! aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
@@ -38,11 +43,11 @@ make_account_role() {  # name, policy file
 log "Role ${EXEC_ROLE}"
 cat > "$T/exec.json" <<EOF
 {"Version":"2012-10-17","Statement":[
- {"Effect":"Allow","Action":["s3:GetObject"],"Resource":"arn:aws:s3:::${BUCKET}/${WEIGHTS_DIR}/*"},
- {"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":"arn:aws:s3:::${BUCKET}"},
+ {"Effect":"Allow","Action":["s3:GetObject"],"Resource":"${ANY_BUCKETS}/${WEIGHTS_DIR}/*"},
+ {"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":"${ANY_BUCKETS}"},
  {"Effect":"Allow","Action":["ecr:GetAuthorizationToken"],"Resource":"*"},
- {"Effect":"Allow","Action":["ecr:BatchGetImage","ecr:GetDownloadUrlForLayer","ecr:BatchCheckLayerAvailability"],"Resource":"arn:aws:ecr:${REGION}:${ACCOUNT_ID}:repository/${ECR_REPO}"},
- {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents","logs:DescribeLogStreams"],"Resource":"arn:aws:logs:${REGION}:${ACCOUNT_ID}:log-group:/aws/sagemaker/*"},
+ {"Effect":"Allow","Action":["ecr:BatchGetImage","ecr:GetDownloadUrlForLayer","ecr:BatchCheckLayerAvailability"],"Resource":"arn:aws:ecr:*:${ACCOUNT_ID}:repository/${ECR_REPO}"},
+ {"Effect":"Allow","Action":["logs:CreateLogGroup","logs:CreateLogStream","logs:PutLogEvents","logs:DescribeLogStreams"],"Resource":"arn:aws:logs:*:${ACCOUNT_ID}:log-group:/aws/sagemaker/*"},
  {"Effect":"Allow","Action":["cloudwatch:PutMetricData"],"Resource":"*"}
 ]}
 EOF
@@ -51,8 +56,8 @@ make_role "$EXEC_ROLE" sagemaker.amazonaws.com "$T/exec.json"
 log "Role ${SCHED_ROLE}"
 cat > "$T/sched.json" <<EOF
 {"Version":"2012-10-17","Statement":[
- {"Effect":"Allow","Action":["sagemaker:DeleteInferenceComponent"],"Resource":"${SM_ARN}:inference-component/${IC}"},
- {"Effect":"Allow","Action":["sagemaker:DeleteEndpoint"],"Resource":"${SM_ARN}:endpoint/${ENDPOINT}"}
+ {"Effect":"Allow","Action":["sagemaker:DeleteInferenceComponent"],"Resource":"${SM_ANY}:inference-component/${IC}"},
+ {"Effect":"Allow","Action":["sagemaker:DeleteEndpoint"],"Resource":"${SM_ANY}:endpoint/${ENDPOINT}"}
 ]}
 EOF
 make_role "$SCHED_ROLE" scheduler.amazonaws.com "$T/sched.json"
@@ -61,7 +66,7 @@ log "Role ${GATEWAY_ROLE}"
 cat > "$T/gw.json" <<EOF
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":["sagemaker:InvokeEndpoint","sagemaker:InvokeEndpointWithResponseStream"],
-  "Resource":["${SM_ARN}:endpoint/${ENDPOINT}","${SM_ARN}:inference-component/${IC}"]}
+  "Resource":["${SM_ANY}:endpoint/${ENDPOINT}","${SM_ANY}:inference-component/${IC}"]}
 ]}
 EOF
 make_account_role "$GATEWAY_ROLE" "$T/gw.json"
@@ -69,8 +74,8 @@ make_account_role "$GATEWAY_ROLE" "$T/gw.json"
 log "Role ${UPLOADER_ROLE}"
 cat > "$T/up.json" <<EOF
 {"Version":"2012-10-17","Statement":[
- {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:AbortMultipartUpload"],"Resource":"arn:aws:s3:::${BUCKET}/${WEIGHTS_DIR}/*"},
- {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":"arn:aws:s3:::${BUCKET}"}
+ {"Effect":"Allow","Action":["s3:PutObject","s3:GetObject","s3:AbortMultipartUpload"],"Resource":"${ANY_BUCKETS}/${WEIGHTS_DIR}/*"},
+ {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":"${ANY_BUCKETS}"}
 ]}
 EOF
 make_account_role "$UPLOADER_ROLE" "$T/up.json"

@@ -219,8 +219,29 @@ prints the dead-man's switch time first. When it finishes it shows
 
 If it fails, it prints AWS's reason and tears itself down.
 `InsufficientInstanceCapacity` means AWS had none of the sizes free in this
-region: try again later (mornings are usually easier). The vLLM log is in
+region. Try again later, or switch regions (below). The vLLM log is in
 **CloudWatch > Log groups > `/aws/sagemaker/InferenceComponents/badgerinfer-burst-qwen4-ic`**.
+
+### Out of capacity: switch regions
+
+Stay in the CloudShell you already use. `REGION` in `burst.env` decides
+where everything goes, not the console's region. Check the new region has
+g7e endpoint quota first (step 1). Then, e.g. for Oregon:
+
+```bash
+sed -i 's/^REGION=.*/REGION=us-west-2/' burst.env && ./01_iam.sh && ./02_image.sh && aws s3 sync s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-east-2/qwen4-35b-a3b-nvfp4/ s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-west-2/qwen4-35b-a3b-nvfp4/ --source-region us-east-2 --region us-west-2 && ./03_deploy.sh
+```
+
+That creates the bucket, image repo, nightly backstop and scheduler group
+in the new region, copies the image and the weights there (AWS-to-AWS, no
+re-upload from the cluster; about $1 in transfer, plus about $2/month to
+keep), and deploys. The roles cover every region, so the old one still
+works: set `REGION` back to use it. Every script, including `status.sh`
+and `teardown.sh`, acts on the region in `burst.env` only.
+
+Every step is safe to re-run if CloudShell logs you out partway.
+`destroy_all.sh` removes one region's bucket and image repo at a time: run
+it once per region you used.
 
 ## Step 6 — Test the endpoint directly (go/no-go)
 
@@ -280,7 +301,7 @@ variable**. Add each value it printed as **Protected** and **Masked**:
 | `BURST_AWS_ACCESS_KEY_ID` | from `creds.sh` |
 | `BURST_AWS_SECRET_ACCESS_KEY` | from `creds.sh` |
 | `BURST_AWS_SESSION_TOKEN` | from `creds.sh` |
-| `BURST_AWS_REGION_NAME` | `us-east-2` |
+| `BURST_AWS_REGION_NAME` | the `REGION` from `burst.env` (`creds.sh` prints it) |
 
 These can only invoke this one endpoint, and they **expire after 1
 hour**. After that the gateway's SageMaker requests fail, and overflow
