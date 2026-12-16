@@ -14,7 +14,7 @@ EXEC_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${EXEC_ROLE}"
 SCHED_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${SCHED_ROLE}"
 SM_ARN="arn:aws:sagemaker:${REGION}:${ACCOUNT_ID}"
 
-log() { printf '\n== %s\n' "$*"; }
+log() { printf '\n== %s UTC  %s\n' "$(date -u +%H:%M)" "$*"; }
 
 # One-time schedule that calls a SageMaker delete API at a given UTC time.
 # The schedule deletes itself after it fires.

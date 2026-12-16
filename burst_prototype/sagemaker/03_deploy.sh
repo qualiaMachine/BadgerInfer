@@ -63,7 +63,19 @@ exists_cfg && echo "  exists" || aws sagemaker create-endpoint-config --endpoint
 log "Endpoint ${ENDPOINT} (5-10 min)"
 exists_endpoint && echo "  exists, waiting for it" \
   || aws sagemaker create-endpoint --endpoint-name "$ENDPOINT" --endpoint-config-name "$ENDPOINT_CONFIG" >/dev/null
-aws sagemaker wait endpoint-in-service --endpoint-name "$ENDPOINT"
+# Poll instead of `aws sagemaker wait` so you can see how long it has sat.
+# Minutes are counted from when AWS created the endpoint, so a re-run after
+# a timeout shows the real total.
+created="$(aws sagemaker describe-endpoint --endpoint-name "$ENDPOINT" --query CreationTime --output text)"
+echo "  created $(date -u -d "$created" +%H:%M) UTC"
+for _ in $(seq 1 90); do
+  s="$(aws sagemaker describe-endpoint --endpoint-name "$ENDPOINT" --query EndpointStatus --output text)"
+  echo "  $(date -u +%H:%M) UTC  $s  ($(( ($(date +%s) - $(date -d "$created" +%s)) / 60 )) min)"
+  [ "$s" = InService ] && break
+  [ "$s" = Failed ] && false
+  sleep 60
+done
+[ "$s" = InService ]
 
 log "Inference component ${IC} (weights download + vLLM startup, 10-20 min)"
 exists_ic && echo "  exists, waiting for it" || aws sagemaker create-inference-component --inference-component-name "$IC" \
