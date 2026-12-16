@@ -5,7 +5,8 @@ model**. The burst copy runs the pilot's exact `qwen4-35b-a3b`: the same
 weights (RadixArk NVFP4 checkpoint, `qwen4-35b-a3b-nvfp4`), the same pinned
 vLLM nightly image and the same vLLM arguments.
 
-The hardware differs: 4 NVIDIA L40S (SageMaker `ml.g6e.12xlarge`) instead of
+The hardware differs: 4 NVIDIA L40S (SageMaker `ml.g6e.12xlarge`, or 4 L4
+as a fallback) instead of
 the pilot's RTX PRO 6000 (`ml.g7e`). AWS had no g7e to give: 5 attempts
 across 2 regions and 2 accounts in Dec 2026 all failed, while an L40S came
 up in 3 minutes. vLLM runs this checkpoint on L40S through its Marlin
@@ -40,9 +41,9 @@ minutes later overflow lands on AWS.
   `teardown.sh` so a half-built endpoint never sits there.
 - **Budget email.** Alerts at 50% and 100% of a monthly amount. Budgets lag
   by hours, so this is for slow leaks.
-- **Max 1 instance.** $13.12/hour on demand in Ohio ($18.83 for the
-  24xlarge fallback), so a 4-hour session costs at most about $53 if it
-  never idles. Set `BUDGET_USD` with that in mind.
+- **Max 1 instance.** $5.75–18.83/hour on demand in Ohio depending on
+  which fallback size AWS gives you ($13.12 for the first choice), so a
+  4-hour session costs at most about $75 if it never idles. Set `BUDGET_USD` with that in mind.
 
 Run `./teardown.sh` when you're done for the day anyway. `./status.sh`
 shows what exists and when it will be deleted.
@@ -70,13 +71,15 @@ shows what exists and when it will be deleted.
 2. Pick the region in the top bar. `us-east-2` (Ohio) is the default in
    `burst.env`, and L40S capacity was easy to get there in Dec 2026.
 3. Go to **Service Quotas > AWS services > Amazon SageMaker**.
-4. Search **`g6e`** and look at the **`for endpoint usage`** rows for
-   `ml.g6e.12xlarge` and `ml.g6e.24xlarge`. Any that show 0: click
-   **Request increase at account level** and ask for **1**.
+4. Search **`g6`** and look at the **`for endpoint usage`** rows for
+   `ml.g6e.12xlarge`, `ml.g6.12xlarge`, `ml.g6e.24xlarge` and
+   `ml.g6.24xlarge`. Any that show 0: click **Request increase at account
+   level** and ask for **1**.
 
-   The deploy asks for the 12xlarge first and falls back to the 24xlarge
-   when AWS is out of capacity. Both have 4 L40S; the 24xlarge costs more.
-   The list is `INSTANCE_TYPES` in `burst.env`.
+   The deploy tries them in that order when AWS is out of capacity. All have
+   4 GPUs: L40S (g6e, $13.12/h in Ohio) or the slower, cheaper L4 (g6,
+   $5.75/h). The list and the reasoning are in `INSTANCE_TYPES` in
+   `burst.env`. `./status.sh` shows which one you got.
 
 Keep going with steps 2–5 while you wait. Step 5 needs the quota.
 
