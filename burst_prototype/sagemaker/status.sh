@@ -9,7 +9,7 @@ aws sagemaker describe-endpoint --endpoint-name "$ENDPOINT" \
 # Which fallback type AWS actually gave us (only once an instance is up).
 aws sagemaker describe-endpoint --endpoint-name "$ENDPOINT" \
   --query 'ProductionVariants[0].InstancePools[?CurrentInstanceCount > `0`].InstanceType' \
-  --output text 2>/dev/null | grep . | sed 's/^/  running on: /' || true
+  --output text 2>/dev/null | grep -v '^None$' | grep . | sed 's/^/  running on: /' || true
 
 echo "Inference component:"
 aws sagemaker describe-inference-component --inference-component-name "$IC" \
