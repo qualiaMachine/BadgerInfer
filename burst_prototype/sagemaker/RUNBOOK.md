@@ -239,6 +239,11 @@ keep), and deploys. The roles cover every region, so the old one still
 works: set `REGION` back to use it. Every script, including `status.sh`
 and `teardown.sh`, acts on the region in `burst.env` only.
 
+If every region keeps failing, check the account can get *any* GPU:
+`./probe.sh ml.g6e.2xlarge` asks for one common GPU with no model attached
+and tears itself down. If that works, the g7e is just scarce; if it fails
+too, ask AWS support about the account.
+
 Every step is safe to re-run if CloudShell logs you out partway.
 `destroy_all.sh` removes one region's bucket and image repo at a time: run
 it once per region you used.
@@ -474,6 +479,7 @@ Then delete the `BURST_*` GitLab variables and revert the gateway MR.
 | `03_deploy.sh` | each session | Arms the dead-man's switch, then starts the endpoint |
 | `test_direct.sh` | testing | Calls the endpoint without the gateway |
 | `status.sh` | any time | What exists and when it gets deleted |
+| `probe.sh` | troubleshooting | Asks for one instance of a type with no model, to check capacity |
 | `extend.sh` | as needed | Pushes the dead-man's switch out |
 | `teardown.sh` | end of session | Deletes everything that bills by the hour |
 | `destroy_all.sh` | end of prototype | Deletes everything, IAM and budget included |
