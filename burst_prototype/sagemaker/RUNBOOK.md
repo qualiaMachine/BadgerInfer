@@ -3,10 +3,15 @@
 Prototype for sending the gateway's overflow to AWS **without changing the
 model**. The burst copy runs the pilot's exact `qwen4-35b-a3b`: the same
 weights (RadixArk NVFP4 checkpoint, `qwen4-35b-a3b-nvfp4`), the same pinned
-vLLM nightly image and the same vLLM arguments, on the same GPU model (RTX
-PRO 6000 Blackwell, SageMaker `ml.g7e.2xlarge`). The one difference is that
-it gets a whole GPU instead of the pilot's 70% share, so it has more room
-for context. Answers are the same.
+vLLM nightly image and the same vLLM arguments.
+
+The hardware differs: 4 NVIDIA L40S (SageMaker `ml.g6e.12xlarge`) instead of
+the pilot's RTX PRO 6000 (`ml.g7e`). AWS had no g7e to give: 5 attempts
+across 2 regions and 2 accounts in Dec 2026 all failed, while an L40S came
+up in 3 minutes. vLLM runs this checkpoint on L40S through its Marlin
+kernels, split across the 4 GPUs (`--tensor-parallel-size 4`, the only
+argument that changes). Same model; outputs aren't bit-identical to the
+pilot's, as with any change of GPU type. Speed on L40S is measured in step 6.
 
 How traffic flows for the test model group `qwen4-35b-a3b-burst`. The
 real `qwen4-35b-a3b` that users call isn't touched:
@@ -35,8 +40,9 @@ minutes later overflow lands on AWS.
   `teardown.sh` so a half-built endpoint never sits there.
 - **Budget email.** Alerts at 50% and 100% of a monthly amount. Budgets lag
   by hours, so this is for slow leaks.
-- **Max 1 instance.** About $4/hour on demand (check the price for your
-  region), so a 4-hour session costs under $20 even if it never idles.
+- **Max 1 instance.** $13.12/hour on demand in Ohio ($18.83 for the
+  24xlarge fallback), so a 4-hour session costs at most about $53 if it
+  never idles. Set `BUDGET_USD` with that in mind.
 
 Run `./teardown.sh` when you're done for the day anyway. `./status.sh`
 shows what exists and when it will be deleted.
@@ -44,8 +50,8 @@ shows what exists and when it will be deleted.
 ## Before you start
 
 - **The 60-second limit is the go/no-go.** AWS says SageMaker containers
-  must answer within 60 seconds. Qwen4 writes about 160 tokens/s, so any
-  answer over about 10,000 tokens, reasoning included, takes longer than
+  must answer within 60 seconds. Qwen4 writes about 160 tokens/s on the
+  pilot, likely less on L40S, so any answer over about 6,000-10,000 tokens, reasoning included, takes longer than
   that. Long agent turns do. Step 6 tests it straight away,
   non-streamed and streamed. If both get cut off, stop there and run
   `./destroy_all.sh`: SageMaker can't carry this traffic no matter what the
@@ -62,17 +68,15 @@ shows what exists and when it will be deleted.
 
 1. Log in to the AWS console with the funded account.
 2. Pick the region in the top bar. `us-east-2` (Ohio) is the default in
-   `burst.env`; G7e SageMaker inference is in the US regions plus a few
-   in Asia and Europe.
+   `burst.env`, and L40S capacity was easy to get there in Dec 2026.
 3. Go to **Service Quotas > AWS services > Amazon SageMaker**.
-4. Search **`g7e`** and look at the **`for endpoint usage`** rows for
-   `ml.g7e.2xlarge`, `ml.g7e.4xlarge` and `ml.g7e.8xlarge`. Any that show
-   0: click **Request increase at account level** and ask for **1**.
+4. Search **`g6e`** and look at the **`for endpoint usage`** rows for
+   `ml.g6e.12xlarge` and `ml.g6e.24xlarge`. Any that show 0: click
+   **Request increase at account level** and ask for **1**.
 
-   The deploy asks for the 2xlarge first and falls back to the 4xlarge, then
-   the 8xlarge, when AWS is out of capacity. All three have the same single
-   RTX PRO 6000, so the model is identical; the bigger ones cost more per
-   hour. The list is `INSTANCE_TYPES` in `burst.env`.
+   The deploy asks for the 12xlarge first and falls back to the 24xlarge
+   when AWS is out of capacity. Both have 4 L40S; the 24xlarge costs more.
+   The list is `INSTANCE_TYPES` in `burst.env`.
 
 Keep going with steps 2–5 while you wait. Step 5 needs the quota.
 
@@ -226,7 +230,7 @@ region. Try again later, or switch regions (below). The vLLM log is in
 
 Stay in the CloudShell you already use. `REGION` in `burst.env` decides
 where everything goes, not the console's region. Check the new region has
-g7e endpoint quota first (step 1). Then, e.g. for Oregon:
+endpoint quota for `INSTANCE_TYPES` first (step 1). Then, e.g. for Oregon:
 
 ```bash
 sed -i 's/^REGION=.*/REGION=us-west-2/' burst.env && ./01_iam.sh && ./02_image.sh && aws s3 sync s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-east-2/qwen4-35b-a3b-nvfp4/ s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-west-2/qwen4-35b-a3b-nvfp4/ --source-region us-east-2 --region us-west-2 && ./03_deploy.sh
@@ -241,8 +245,9 @@ and `teardown.sh`, acts on the region in `burst.env` only.
 
 If every region keeps failing, check the account can get *any* GPU:
 `./probe.sh ml.g6e.2xlarge` asks for one common GPU with no model attached
-and tears itself down. If that works, the g7e is just scarce; if it fails
-too, ask AWS support about the account.
+and tears itself down. If that works, the instance types in `INSTANCE_TYPES`
+are just scarce right now; if it fails too, ask AWS support about the
+account. (`./probe.sh ml.g6e.12xlarge` checks the real type the same way.)
 
 Every step is safe to re-run if CloudShell logs you out partway.
 `destroy_all.sh` removes one region's bucket and image repo at a time: run
@@ -257,7 +262,8 @@ it once per region you used.
 Should print a short answer and `finish: "stop"`.
 
 Then the 60-second test. This asks for a long answer, up to 16,000
-tokens, which takes well over 60 seconds at ~160 tokens/s:
+tokens, which takes well over 60 seconds. Note the speed it reports: this is
+the first measurement of this model on L40S.
 
 ```bash
 ./test_direct.sh long

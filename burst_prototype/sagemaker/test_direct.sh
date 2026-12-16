@@ -8,7 +8,7 @@ T="$(mktemp -d)"
 
 case "${1:-short}" in
   short)  prompt="Say hello in five words."; max=2000; stream=false ;;
-  # Qwen4 writes ~160 tokens/s, so 16000 tokens takes well over 60 s.
+  # 16000 tokens takes well over 60 s at Qwen4 speeds (~100-160 tokens/s).
   long)   prompt="Write a detailed 5000-word explanation of how TCP congestion control works."; max=16000; stream=false ;;
   stream) prompt="Write a detailed 5000-word explanation of how TCP congestion control works."; max=16000; stream=true ;;
   *) echo "usage: $0 [short|long|stream]"; exit 1 ;;
@@ -29,5 +29,11 @@ else
     --content-type application/json --body "fileb://$T/req.json" "$T/out.json" >/dev/null \
     && jq '{finish: .choices[0].finish_reason, usage, answer: .choices[0].message.content[0:400]}' "$T/out.json"
 fi
-echo "Took $(( $(date +%s) - start )) s"
+secs=$(( $(date +%s) - start ))
+echo "Took ${secs} s"
+# Rough output speed (includes queueing and prefill, so slightly low).
+if [ -s "$T/out.json" ] && [ "$secs" -gt 0 ]; then
+  n="$(jq -r '.usage.completion_tokens // empty' "$T/out.json")"
+  [ -n "$n" ] && echo "About $(( n / secs )) output tokens/s (${n} tokens)"
+fi
 rm -rf "$T"

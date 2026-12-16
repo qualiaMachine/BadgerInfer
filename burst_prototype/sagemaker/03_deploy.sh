@@ -82,7 +82,7 @@ exists_ic && echo "  exists, waiting for it" || aws sagemaker create-inference-c
   --endpoint-name "$ENDPOINT" --variant-name AllTraffic \
   --specification "{\"ModelName\":\"${MODEL}\",
     \"StartupParameters\":{\"ModelDataDownloadTimeoutInSeconds\":1800,\"ContainerStartupHealthCheckTimeoutInSeconds\":1800},
-    \"ComputeResourceRequirements\":{\"NumberOfAcceleratorDevicesRequired\":1,\"MinMemoryRequiredInMb\":16384}}" \
+    \"ComputeResourceRequirements\":{\"NumberOfAcceleratorDevicesRequired\":${GPUS_PER_COPY},\"MinMemoryRequiredInMb\":16384}}" \
   --runtime-config CopyCount=1 >/dev/null
 for _ in $(seq 1 90); do
   s="$(aws sagemaker describe-inference-component --inference-component-name "$IC" --query InferenceComponentStatus --output text)"
