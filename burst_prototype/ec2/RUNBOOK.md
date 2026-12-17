@@ -38,8 +38,8 @@ gateway ──HTTPS 443──▶ front door (t4g.micro, always on, fixed IP) ─
   forwarded or refused. `./frontdoor.sh events` summarises it.
 - **No SSH, no open ports for testing.** `test.sh`, `logs.sh` and
   `frontdoor.sh` run commands on the servers through AWS Systems Manager.
-  The front door's port 443 stays closed until `GATEWAY_CIDRS` lists the
-  gateway.
+  The front door's port 443 stays closed until `./setup.sh --gateway` names
+  the gateway's IP. That IP is kept in SSM, not in this public repo.
 
 ## What keeps it from running up a bill
 
@@ -106,8 +106,9 @@ Creates:
 It also checks the weights, image and quota in each region, and copies the
 scripts the front door runs to S3. Fix anything marked MISSING.
 
-Re-run it after changing `GATEWAY_CIDRS`, `REGIONS` or any script here,
-then `./frontdoor.sh update`.
+Re-run it after changing `REGIONS` or any script here, then
+`./frontdoor.sh update`. To let the gateway in (see `../gateway/GATEWAY.md`):
+`./setup.sh --gateway "x.x.x.x/32"`; later runs reuse it.
 
 ## Step 3 — Front door
 
@@ -192,7 +193,7 @@ gateway's logs: see [GATEWAY.md](../gateway/GATEWAY.md#watching-it).
 
 | File | When | What it does |
 |------|------|--------------|
-| `ec2.env` | edit as needed | Regions, instance types, vLLM args, safety timers, `GATEWAY_CIDRS`, wake settings |
+| `ec2.env` | edit as needed | Regions, instance types, vLLM args, safety timers, wake settings |
 | `setup.sh` | once, and after changes | Roles, security groups, fixed IP, certificate, API key; checks prerequisites; uploads scripts |
 | `frontdoor.sh` | as needed | Front door: `up`, `update`, `check`, `wake`, `events`, `logs`, `cert`, `down` |
 | `frontdoor.py` | (runs on the front door) | Checks the key, forwards or answers 503, launches the GPU server, logs events |

@@ -100,26 +100,27 @@ encrypted and checked. A different certificate fails, which was tested.
 
 ## Step 1 — Let the gateway in
 
-Find the gateway's **outbound** IP, the address its requests come from. On
-the gateway VM:
+Find the gateway's **outbound** IP: the address its requests come from
+when it calls other servers. It can differ from the address people use to
+reach the gateway, for example when campus traffic leaves through a shared
+NAT address. On the gateway VM, any "what's my IP" site shows it:
 
 ```bash
-curl -s https://checkip.amazonaws.com
+curl -s https://ifconfig.me
 ```
 
-If you don't have a shell there, ask the service team.
+If you don't have a shell there, ask the service team. If it's a shared
+campus NAT address, other campus machines can reach the front door too; they
+still need the vLLM API key, so that's acceptable for a test.
 
-In CloudShell, in `burst_prototype/ec2/`, set it in `ec2.env`:
+In CloudShell, with that IP in place of `x.x.x.x`:
 
 ```bash
-GATEWAY_CIDRS="x.x.x.x/32"
+cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh --gateway "x.x.x.x/32" && ./frontdoor.sh check
 ```
 
-Then:
-
-```bash
-./setup.sh && ./frontdoor.sh update
-```
+`setup.sh` saves the IP in SSM Parameter Store, not in this public repo, and
+reuses it on later runs. It should print `port 443 open to: x.x.x.x/32`.
 
 `setup.sh` should say `port 443 open to: x.x.x.x/32`.
 

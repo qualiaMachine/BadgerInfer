@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# One time, and again after changing GATEWAY_CIDRS, REGIONS or any script
-# (the front door runs copies of start.sh and friends from S3). Creates:
+# One time, and again after changing REGIONS or any script (the front door
+# runs copies of start.sh and friends from S3).
+#   ./setup.sh --gateway "x.x.x.x/32"   also sets who may call the front door
+#     (the gateway's outbound IP; several CIDRs separated by spaces). It is
+#     kept in SSM, not in this public repo, and reused on later runs.
+# Creates:
 #   - GPU server role: read the weights, pull the image, read the API key, SSM
 #   - front door role: launch the GPU server, read the API key, SSM
 #   - scheduler role: may only terminate instances tagged Project=<PREFIX>
-#   - the front door's fixed IP and security group (443 from GATEWAY_CIDRS)
+#   - the front door's fixed IP and security group (443 from --gateway only)
 #   - per region: GPU security group (PORT from the front door only), API key
 # Checks each region already has the weights and the image from ../sagemaker.
 # Safe to re-run.
 source "$(dirname "$0")/common.sh"
+NEW_CIDRS=""
+case "${1:-}" in
+  --gateway) NEW_CIDRS="${2:?--gateway needs CIDRs, e.g. \"x.x.x.x/32\"}" ;;
+  "") ;;
+  *) sed -n '2,7p' "$0"; exit 1 ;;
+esac
 T="$(mktemp -d)"
 trust() { echo "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"$1\"},\"Action\":\"sts:AssumeRole\"}]}"; }
 ec2_role() {  # name, policy file: role + instance profile + SSM access
@@ -102,9 +112,16 @@ else
   echo "  TLS certificate: ok (./frontdoor.sh cert prints it)"
 fi
 sg="$(default_sg "$FD_SG_NAME" "BadgerInfer burst front door")"
+if [ -n "$NEW_CIDRS" ]; then
+  for c in $NEW_CIDRS; do
+    [[ "$c" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]] || { echo "  not a CIDR: $c (want x.x.x.x/32)"; exit 1; }
+  done
+  aws ssm put-parameter --name "$FD_ALLOW_PARAM" --type String --value "$NEW_CIDRS" --overwrite >/dev/null
+fi
+cidrs="$(aws ssm get-parameter --name "$FD_ALLOW_PARAM" --query Parameter.Value --output text 2>/dev/null || true)"
 # shellcheck disable=SC2086  # one CIDR per word
-open_only "$sg" 443 $GATEWAY_CIDRS
-echo "  security group ${sg}: port 443 open to: ${GATEWAY_CIDRS:-nobody yet (set GATEWAY_CIDRS)}"
+open_only "$sg" 443 $cidrs
+echo "  security group ${sg}: port 443 open to: ${cidrs:-nobody yet (./setup.sh --gateway \"x.x.x.x/32\")}"
 upload_scripts
 echo "  scripts copied to s3://${BUCKET}/frontdoor/ (./frontdoor.sh update loads them)"
 

@@ -23,7 +23,7 @@ for r in $REGIONS; do
   sg="$(aws ec2 describe-security-groups --filters "Name=group-name,Values=${SG_NAME}" --query 'SecurityGroups[0].GroupId' --output text)"
   [ "$sg" != None ] && aws ec2 delete-security-group --group-id "$sg"
   aws ssm delete-parameter --name "$KEY_PARAM" 2>/dev/null
-  aws ssm delete-parameters --names "$FD_CERT_PARAM" "$FD_TLSKEY_PARAM" >/dev/null 2>&1
+  aws ssm delete-parameters --names "$FD_CERT_PARAM" "$FD_TLSKEY_PARAM" "$FD_ALLOW_PARAM" >/dev/null 2>&1
 done
 log "IAM"
 for r in "$ROLE" "$FD_ROLE"; do
