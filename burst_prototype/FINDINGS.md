@@ -208,3 +208,7 @@ cents).
    were 9/10 for g7e.2xlarge in Oregon and the larger sizes in Ohio while
    on demand failed in every zone. How often does a spot server get taken
    back mid-burst?
+8. Before production: rotate the burst API key (steps in
+   [ec2/RUNBOOK.md](ec2/RUNBOOK.md#rotating-the-api-key)). The test-era key
+   was shown in a chat transcript; low risk, since the front door only
+   accepts the gateway's IP.
