@@ -93,6 +93,13 @@ reads the gateway-wide setting, so it would refuse the front door's
 certificate. `hosted_vllm/` honours it per model, and it's the same
 OpenAI-compatible API underneath.
 
+Mixing the two in one model group was checked against a stand-in server
+(LiteLLM 1.113.4): for the same call, `openai/` and `hosted_vllm/` sent
+byte-identical request bodies (messages, tools, `tool_choice`,
+`response_format`, sampling settings, `top_k`, `chat_template_kwargs`,
+`reasoning_effort`) and returned the same content, reasoning, tool calls and
+cached-token counts, streaming or not. Not checked: image inputs.
+
 Why `ssl_verify` is a file and not `false`: the front door has its own
 certificate for its fixed IP (made by `setup.sh`, kept in SSM). The gateway
 trusts that one certificate and nothing else, so the connection is both
