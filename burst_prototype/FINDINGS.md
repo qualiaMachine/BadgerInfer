@@ -127,6 +127,7 @@ seconds on EC2.
 | Dec 17 | EC2 | burst | us-east-2 | g7e.2xlarge, every zone (3) | ✅ **us-east-2c**, ❌ 2a, 2b |
 | Dec 17 15:38 | EC2 (`start.sh`) | burst | us-east-2 | g7e.2xlarge | ✅ us-east-2c first try, `READY` in 7 min |
 | Dec 17 18:09 | EC2 (front door wake on demand) | burst | us-east-2, us-west-2 | g7e.2xlarge | ❌ all 7 zones `InsufficientInstanceCapacity`, tried in 46 s; wake, refusal and log all worked |
+| Dec 17 19:27 | EC2 (front door, by hand) | burst | us-east-2, us-west-2 | g7e.2xlarge, 4xlarge, 8xlarge | ❌ all 21 type × zone attempts `InsufficientInstanceCapacity`, 114 s |
 
 What this showed:
 
