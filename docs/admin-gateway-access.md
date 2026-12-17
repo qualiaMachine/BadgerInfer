@@ -168,6 +168,17 @@ python scripts\provision_gateway_keys.py --set-models burst-test --models genera
 The first argument is a glob on team names, like `--set-limits`. Key
 values don't change, so nobody needs a new key.
 
+To check what a team's keys can really call, use `--check-models`. It
+makes a 10-minute key in that team, prints the models it sees, makes one
+small call, and deletes the key:
+
+```powershell
+python scripts\provision_gateway_keys.py --check-models test
+python scripts\provision_gateway_keys.py --check-models test --try qwen4-35b-a3b zz-burst-test
+```
+
+A model the team may not call comes back `refused` with a `401`.
+
 The image model, when enabled, should be tagged `general` too: image
 generation is acceptable under the [usage policy](usage-policy.md) for a
 campus pilot; see the content note in

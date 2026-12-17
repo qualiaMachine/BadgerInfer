@@ -56,6 +56,11 @@ creation; this brings existing teams, and keys with no team, in line):
     python scripts/provision_gateway_keys.py --set-models
     python scripts/provision_gateway_keys.py --set-models --apply
 
+To see what a team's keys can actually call (mints a 10-minute key in
+that team, lists its models, makes one small call, deletes the key):
+
+    python scripts/provision_gateway_keys.py --check-models test
+
 Requires: python 3.9+. No pip installs.
 """
 
@@ -363,7 +368,7 @@ def api(gateway, master_key, path, payload=None, method=None):
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
         body = e.read().decode(errors="replace")[:500]
-        raise Fatal(f"{method or 'GET'} {path} -> HTTP {e.code}\n{body}")
+        raise Fatal(f"{req.get_method()} {path} -> HTTP {e.code}\n{body}")
     except urllib.error.URLError as e:
         raise Fatal(
             f"Cannot reach {url}: {e.reason}\n"
@@ -610,6 +615,13 @@ def main():
     p.add_argument("--models", nargs="+", metavar="NAME",
                    help="with --set-models, use this list instead of "
                         "TEAM_MODELS, e.g. --models general burst-test")
+    p.add_argument("--check-models", metavar="TEAM",
+                   help="mint a temporary key in TEAM, print the models it "
+                        "can see, make one small call to each model named by "
+                        "--try (default qwen4-35b-a3b), then delete the key")
+    p.add_argument("--try", dest="try_models", nargs="+", metavar="MODEL",
+                   default=["qwen4-35b-a3b"],
+                   help="with --check-models, models to call")
     p.add_argument("--revoke", nargs="+", metavar="ALIAS",
                    help="delete these keys from the gateway and emit a "
                         "script that removes their 1Password items. Dry run "
@@ -675,6 +687,43 @@ def main():
             p.error("--revoke-roster needs the roster CSV")
         args.revoke = [item_title(r["team"].strip(), r["netid"].strip())
                        for r in filter_teams(read_roster(args.roster))]
+
+    if args.check_models:
+        master_key = os.environ.get("LITELLM_MASTER_KEY", "").strip()
+        if not master_key:
+            raise Fatal(
+                "Set the gateway master key first:\n"
+                "  $env:LITELLM_MASTER_KEY = op read "
+                "'op://BadgerBrain/LITELLM_MASTER_KEY/credential'"
+            )
+        teams = {t["alias"]: t for t in list_teams_full(args.gateway, master_key)}
+        team = teams.get(args.check_models)
+        if not team:
+            raise Fatal(f"no team named {args.check_models!r}")
+        print(f"Team {team['alias']}: list {team['models'] or '(every model)'}")
+        r = api(args.gateway, master_key, "/key/generate",
+                {"team_id": team["id"], "key_alias": "check-models-tmp",
+                 "duration": "10m"})
+        key = r.get("key")
+        if not key:
+            raise Fatal(f"/key/generate returned no key: {str(r)[:300]}")
+        failed = 0
+        try:
+            seen = api(args.gateway, key, "/v1/models")
+            print("Sees: " + ", ".join(sorted(m["id"] for m in seen.get("data", []))))
+            for m in args.try_models:
+                try:
+                    out = api(args.gateway, key, "/v1/chat/completions",
+                              {"model": m, "max_tokens": 20,
+                               "messages": [{"role": "user", "content": "hi"}]})
+                    print(f"Call {m}: ok")
+                except Fatal as e:
+                    failed += 1
+                    print(f"Call {m}: refused -- {str(e).splitlines()[0]}")
+        finally:
+            api(args.gateway, master_key, "/key/delete", {"keys": [key]})
+            print("Temporary key deleted.")
+        return 1 if failed else 0
 
     if args.set_models is not None:
         master_key = os.environ.get("LITELLM_MASTER_KEY", "").strip()
@@ -818,7 +867,7 @@ def main():
         return 0
 
     if not args.roster:
-        p.error("roster CSV required (or --example, --list, --revoke, --set-limits, --set-models)")
+        p.error("roster CSV required (or --example, --list, --revoke, --set-limits, --set-models, --check-models)")
 
     rows = filter_teams(read_roster(args.roster))
 
