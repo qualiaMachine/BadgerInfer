@@ -185,6 +185,7 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
       api_base: <same as the qwen4-35b-a3b block>
       api_key: <same as the qwen4-35b-a3b block>
       order: 3
+```
 
 For `ssl_verify`, use the path the container sees: find where `config/` is
 mounted in the deploy job or compose file. Merge, and wait for the pipeline.
