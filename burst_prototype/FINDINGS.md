@@ -70,7 +70,7 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
   `qwen4-35b-a3b` (`order: 2`), so users can't call it by name. Overflow
   only, with fairness left to the existing per-key limiter. No AWS
   credentials on the gateway. Details: [gateway/GATEWAY.md](gateway/GATEWAY.md).
-- ✅ Wakes on demand: an always-on front door (t4g.nano, ~$7/month with its
+- ✅ Wakes on demand: an always-on front door (t4g.micro, ~$10/month with its
   IP) answers 503 at once while the GPU server sleeps, and launches it
   after 3 overflow requests in 2 minutes. Every wake, failed launch, cold
   start and GPU hour is logged (`./frontdoor.sh events`).

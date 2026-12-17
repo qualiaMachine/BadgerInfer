@@ -5,9 +5,17 @@ set -euo pipefail
 exec >>/var/log/frontdoor-boot.log 2>&1
 echo "$(date -u +%H:%M:%S) booted"
 
+# 1 GB of swap: package installs can run a small instance out of memory.
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none && chmod 600 /swapfile \
+    && mkswap -q /swapfile && swapon /swapfile && echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+fi
+echo "$(date -u +%H:%M:%S) installing packages"
+
 dnf install -y -q python3.11 python3.11-pip jq || dnf install -y -q python3-pip jq
 PY="$(command -v python3.11 || command -v python3)"
 "$PY" -m pip install -q aiohttp boto3
+echo "$(date -u +%H:%M:%S) packages installed"
 
 # The launch scripts and frontdoor.py, from setup.sh's upload.
 mkdir -p /opt/burst/ec2

@@ -13,7 +13,7 @@ was tried: [FINDINGS.md](../FINDINGS.md). Connecting it to the gateway:
 How it works:
 
 ```
-gateway ──HTTPS 443──▶ front door (t4g.nano, always on, fixed IP) ──HTTPS 8000──▶ GPU server (g7e.2xlarge, on demand)
+gateway ──HTTPS 443──▶ front door (t4g.micro, always on, fixed IP) ──HTTPS 8000──▶ GPU server (g7e.2xlarge, on demand)
 ```
 
 - **The front door** is the only thing the gateway talks to. It's tiny and
@@ -64,7 +64,7 @@ Costs:
 
 - GPU server: `g7e.2xlarge` is $3.36/h on demand in Ohio, so a full 4-hour
   run is about $13.
-- Always on: front door about $3/month, its fixed IP about $3.60/month,
+- Always on: front door about $6/month, its fixed IP about $3.60/month,
   weights in S3 about $2/month per region.
 
 ## Before you start (one time)
