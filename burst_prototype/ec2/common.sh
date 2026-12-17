@@ -79,7 +79,10 @@ on_instance() {
   done
   aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
     --query StandardOutputContent --output text 2>/dev/null
-  [ "$st" = Success ]
+  [ "$st" = Success ] && return 0
+  aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
+    --query StandardErrorContent --output text 2>/dev/null | tail -15 >&2
+  return 1
 }
 
 # AWS-side dead-man's switch: terminate this instance at a UTC time.

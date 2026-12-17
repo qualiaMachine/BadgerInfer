@@ -18,8 +18,10 @@ on_fd() {  # script: run on the front door through Systems Manager
 }
 # Calls the front door from itself, with the API key, without printing the key.
 local_call() {
-  on_fd "K=\$(aws ssm get-parameter --region ${R} --name ${KEY_PARAM} --with-decryption --query Parameter.Value --output text)
-curl -sk -H \"Authorization: Bearer \$K\" https://localhost$1 | jq ."
+  on_fd "set -o pipefail; K=\$(aws ssm get-parameter --region ${R} --name ${KEY_PARAM} --with-decryption --query Parameter.Value --output text)
+curl -sk -m 10 -H \"Authorization: Bearer \$K\" https://localhost$1 | jq . && exit 0
+echo 'The front door is not answering. Service and install log:'
+systemctl status frontdoor --no-pager -n 15 2>&1 | head -25; echo; tail -15 /var/log/frontdoor-boot.log"
 }
 
 case "${1:-}" in
