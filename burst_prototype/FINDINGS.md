@@ -183,7 +183,9 @@ cents).
    door with a pinned certificate, gateway IP only; wakes on overflow
    (Dec 17, tested locally). Next: the one-user test on the real gateway.
 3. Is a g7e there on the days we actually need it? Repeat the EC2 zone check
-   at busy times before relying on it.
+   at busy times before relying on it. Since Dec 17 the launch also falls
+   back to `g7e.4xlarge` and `g7e.8xlarge` (same single GPU, $4.00 and
+   $5.27/h against $3.36/h), which may be separate capacity.
 4. Would reserved capacity for known crunch weeks be worth the cost?
 5. Does `max_parallel_requests` on the pilot need dividing by the gateway's
    worker count? Depends on `se-litellm`'s `num_workers`.
