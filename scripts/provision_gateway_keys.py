@@ -839,13 +839,21 @@ def main():
             teams = {t["id"]: t for t in list_teams_full(args.gateway, master_key)}
             width = max((len(k["alias"]) for k in keys), default=5)
             twidth = max((len(t["alias"]) for t in teams.values()), default=4)
-            print(f"{'alias':<{width}}  {'team':<{twidth}}  user_id  [team's models]")
+            print(f"{'alias':<{width}}  {'team':<{twidth}}  user_id  can call")
             for k in sorted(keys, key=lambda k: k["alias"]):
                 t = teams.get(k["team_id"])
                 tname = t["alias"] if t else (k["team_id"] or "(no team)")
-                tmodels = (t["models"] or ["every model"]) if t else []
+                # A key's own list wins over its team's; "all-team-models"
+                # (or no list) means it inherits the team's.
+                own = [m for m in (k.get("models") or []) if m != "all-team-models"]
+                if own:
+                    can = f"{own} (key's own list)"
+                elif t:
+                    can = str(t["models"] or ["every model"])
+                else:
+                    can = "['every model'] (no team, no list)"
                 print(f"{k['alias'] or '(no alias)':<{width}}  {tname:<{twidth}}  "
-                      f"{k['user_id'] or '-'}  {tmodels}")
+                      f"{k['user_id'] or '-'}  {can}")
             print(f"\n{len(keys)} key(s)")
             return 0
 
