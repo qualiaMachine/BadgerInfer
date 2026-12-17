@@ -138,7 +138,8 @@ async def launch(reason):
         log.info("start.sh exit %s:\n%s", proc.returncode, text)
         S.last_launch_result = text.strip().splitlines()[-1] if text.strip() else ""
         # Every zone tried, and what AWS said: "us-east-2c   GOT ONE: i-..." or "...InsufficientInstanceCapacity".
-        zones = [ln.strip() for ln in text.splitlines() if ln.startswith("  ") and "-" in ln.split()[0]]
+        zones = [ln.strip() for ln in text.splitlines()
+                 if ln.startswith("  ") and ln.split() and "-" in ln.split()[0]]
         if proc.returncode != 0:
             event("launch_failed", seconds=round(time.time() - S.launch_started), zones=zones,
                   result=S.last_launch_result)
