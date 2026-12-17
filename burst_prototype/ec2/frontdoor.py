@@ -187,6 +187,7 @@ async def handle(request):
         return web.json_response(status())
     if request.path == "/frontdoor/wake":
         if not S.launching and S.gpu is None:
+            S.launching = True  # so the status below already says so
             asyncio.get_running_loop().create_task(launch("by hand"))
         return web.json_response(status())
     if not (S.ready and S.gpu):

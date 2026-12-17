@@ -38,7 +38,7 @@ for r in $REGIONS; do
 
   for az in $(aws ec2 describe-instance-type-offerings --location-type availability-zone \
       --filters "Name=instance-type,Values=${TYPE}" --query 'InstanceTypeOfferings[].Location' --output text); do
-    printf '  %-12s ' "$az"
+    printf '  %-12s %-12s ' "$az" "$TYPE"
     if out="$(aws ec2 run-instances --instance-type "$TYPE" --image-id "$ami" \
         --placement "AvailabilityZone=${az}" --security-group-ids "$sg" \
         --iam-instance-profile "Name=${ROLE}" \
