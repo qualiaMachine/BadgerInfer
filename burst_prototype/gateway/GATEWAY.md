@@ -32,8 +32,10 @@ The AWS server goes into the gateway config as a **second deployment of
 
 - **Nobody can call AWS directly.** It has no name of its own: users ask for
   `qwen4-35b-a3b` as always, and only the router decides where it runs.
-  `/v1/models` still lists `qwen4-35b-a3b` once. On AWS, the front door only
-  accepts the gateway's IP and the vLLM API key.
+  `/v1/models` still lists `qwen4-35b-a3b` once. Nor can anyone skip the
+  gateway and go to AWS: the front door's firewall only lets in the
+  gateway's IP address, and it refuses any request without the vLLM API
+  key, which only the gateway has.
 - **The pilot goes first.** `order: 1` is always tried first. When the pilot
   already has `max_parallel_requests` requests in flight, the router turns
   the next one down at once and tries `order: 2`, AWS. Nothing else sends a
