@@ -6,10 +6,10 @@ for r in $REGIONS; do
   echo "== ${R}"
   out="$(aws ec2 describe-instances \
     --filters "Name=tag:Project,Values=${PREFIX}" "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down" \
-    --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType,Placement.AvailabilityZone,LaunchTime,PublicIpAddress]' \
+    --query 'Reservations[].Instances[].[Tags[?Key==`Role`].Value|[0],InstanceId,State.Name,InstanceType,Placement.AvailabilityZone,LaunchTime,PublicIpAddress]' \
     --output text)"
-  if [ -n "$out" ]; then echo "  server (billing while pending/running):"; echo "$out" | sed 's/^/    /'
-  else echo "  no server (nothing billing by the hour)"; fi
+  if [ -n "$out" ]; then echo "  servers (gpu bills \$3.36/h, frontdoor about \$0.004/h):"; echo "$out" | sed 's/^/    /'
+  else echo "  no servers"; fi
   printf '  AWS dead-man: '
   aws scheduler get-schedule --group-name "$SCHED_GROUP" --name ec2-deadman \
     --query '[ScheduleExpression, Target.Input]' --output text 2>/dev/null || echo "not set"

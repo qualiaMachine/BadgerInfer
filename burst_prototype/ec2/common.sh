@@ -23,11 +23,30 @@ in_region() {
 }
 in_region "${REGIONS%% *}"
 
-# Our instances that aren't gone yet, in the current region.
+FD_REGION="${REGIONS%% *}"   # the front door lives in the first region
+
+# Our instances that aren't gone yet, in the current region. Role is gpu
+# (default) or frontdoor.
 our_instances() {
   aws ec2 describe-instances \
-    --filters "Name=tag:Project,Values=${PREFIX}" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+    --filters "Name=tag:Project,Values=${PREFIX}" "Name=tag:Role,Values=${1:-gpu}" \
+      "Name=instance-state-name,Values=pending,running,stopping,stopped" \
     --query 'Reservations[].Instances[].InstanceId' --output text
+}
+
+# The front door's fixed IP (allocation id and address), in FD_REGION.
+fd_address() {
+  aws ec2 describe-addresses --region "$FD_REGION" --filters "Name=tag:Project,Values=${PREFIX}" \
+    --query 'Addresses[0].[AllocationId,PublicIp]' --output text
+}
+
+# The scripts the front door runs to launch the GPU server, copied to S3.
+upload_scripts() {
+  local t; t="$(mktemp -d)"
+  tar -czf "$t/ec2.tgz" -C "$HERE" ec2.env common.sh start.sh userdata.sh frontdoor.py frontdoor_events.py
+  aws s3 cp "$t/ec2.tgz" "s3://${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/ec2.tgz" \
+    --region "$FD_REGION" --only-show-errors
+  rm -rf "$t"
 }
 
 # Find our live instance in any region; sets ID and switches to its region.

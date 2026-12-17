@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Starts the burst server: tries every zone of every region in REGIONS until
+# Starts the GPU server: tries every zone of every region in REGIONS until
 # AWS has an INSTANCE_TYPE free, then follows the boot until vLLM is ready.
 # Only one server at a time. If CloudShell drops, the server keeps booting:
 # run ./status.sh or ./logs.sh to check on it. Nothing to resume.
+#   ./start.sh              launch and follow the boot
+#   ./start.sh --no-follow  launch and return (what the front door runs)
+# Normally the front door starts it on demand; this is for starting by hand.
 source "$(dirname "$0")/common.sh"
+FOLLOW=1; [ "${1:-}" = --no-follow ] && FOLLOW=0
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
 for r in $REGIONS; do
@@ -40,7 +44,7 @@ for r in $REGIONS; do
         --metadata-options HttpTokens=required \
         --block-device-mappings "[{\"DeviceName\":\"${rootdev}\",\"Ebs\":{\"VolumeSize\":${ROOT_GB},\"VolumeType\":\"gp3\",\"Throughput\":500,\"DeleteOnTermination\":true}}]" \
         --user-data "file://$T/ud.sh" \
-        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NAME}},{Key=Project,Value=${PREFIX}}]" \
+        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NAME}},{Key=Project,Value=${PREFIX}},{Key=Role,Value=gpu}]" \
         --query 'Instances[0].InstanceId' --output text 2>&1)"; then
       ID="$out"; echo "GOT ONE: ${ID}"; break 2
     fi
@@ -55,16 +59,8 @@ log "Dead-man's switch"
 t="$(date -u -d "+${LIFETIME_HOURS} hours 10 minutes" +%Y-%m-%dT%H:%M:%S)"
 arm_deadman "$ID" "$t"
 echo "AWS terminates ${ID} at ${t} UTC at the latest (the server itself shuts down ${LIFETIME_HOURS} h after boot, or after ${IDLE_MINUTES} idle minutes)."
-
-log "Fixed IP"
-aws ec2 wait instance-running --instance-ids "$ID"
-alloc="$(aws ec2 describe-addresses --filters "Name=tag:Project,Values=${PREFIX}" --query 'Addresses[0].AllocationId' --output text)"
-if [ "$alloc" != None ]; then
-  aws ec2 associate-address --allocation-id "$alloc" --instance-id "$ID" >/dev/null
-  echo "http://$(aws ec2 describe-addresses --allocation-ids "$alloc" --query 'Addresses[0].PublicIp' --output text):${PORT}/v1"
-else
-  echo "No fixed IP in ${R} (run ./setup.sh). Public IP: $(aws ec2 describe-instances --instance-ids "$ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)"
-fi
+echo "The front door forwards to it once vLLM is ready."
+[ "$FOLLOW" = 1 ] || exit 0
 
 log "Boot progress (Ctrl+C is safe: the server keeps going)"
 seen=0

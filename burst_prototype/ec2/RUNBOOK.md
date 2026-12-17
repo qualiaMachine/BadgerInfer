@@ -7,42 +7,65 @@ checkpoint), same pinned vLLM nightly image, same vLLM arguments.
 
 This replaced the [SageMaker prototype](../sagemaker/RUNBOOK.md) after
 SageMaker couldn't get a GPU big enough for this model. Why, and what else
-was tried: [FINDINGS.md](../FINDINGS.md).
+was tried: [FINDINGS.md](../FINDINGS.md). Connecting it to the gateway:
+[GATEWAY.md](../gateway/GATEWAY.md).
 
 How it works:
 
-- **Nothing runs between uses.** `start.sh` launches a fresh server and the
-  server deletes itself (terminates) when done. Between uses you pay only
-  for the weights in S3, the image in ECR and the fixed IP, about $6/month.
+```
+gateway ──HTTPS 443──▶ front door (t4g.nano, always on, fixed IP) ──HTTPS 8000──▶ GPU server (g7e.2xlarge, on demand)
+```
+
+- **The front door** is the only thing the gateway talks to. It's tiny and
+  always on, holds the fixed IP and a TLS certificate the gateway pins, and
+  checks the vLLM API key on every request.
+  - GPU server up: it forwards the request and streams the answer back.
+  - GPU server asleep or booting: it answers `503` at once, so the gateway
+    fails fast instead of hanging.
+  - `WAKE_REQUESTS` (3) such requests within `WAKE_WINDOW_S` (2 min)
+    launch the GPU server. So does `./frontdoor.sh wake`.
+- **The GPU server only runs when needed.** The front door (or `start.sh`)
+  launches a fresh one, and it deletes itself (terminates) after 20 idle
+  minutes. It only accepts connections from the front door's IP.
 - **Any zone, any region.** g7e GPUs are scarce: in Dec 2026, 1 of 14 zone
-  attempts got one. `start.sh` tries every zone in every region in
+  attempts got one. Each launch tries every zone in every region in
   `REGIONS` until one has a GPU free.
-- **Weights load at boot** from S3 to the server's own fast disk (about
+- **Weights load at boot** from S3 to the GPU server's own fast disk (about
   1–2 min), while the image downloads in parallel. Then vLLM starts.
-- **Same address every time.** A fixed public IP moves to each new server,
-  so the gateway config never changes.
-- **No SSH, no open ports for testing.** `test.sh` and `logs.sh` run
-  commands on the server through AWS Systems Manager. Port 8000 stays
-  closed unless you list addresses in `ALLOWED_CIDRS`.
+  Launch to ready took 7 min on the first run.
+- **Every wake is logged.** The front door records each launch attempt
+  (which zones had no GPU), cold-start time, GPU uptime and requests
+  forwarded or refused. `./frontdoor.sh events` summarises it.
+- **No SSH, no open ports for testing.** `test.sh`, `logs.sh` and
+  `frontdoor.sh` run commands on the servers through AWS Systems Manager.
+  The front door's port 443 stays closed until `GATEWAY_CIDRS` lists the
+  gateway.
 
 ## What keeps it from running up a bill
 
-- **Idle shutdown.** The server terminates itself after `IDLE_MINUTES`
+- **Idle shutdown.** The GPU server terminates itself after `IDLE_MINUTES`
   (default 20) with no requests. A server whose vLLM never comes up counts
   as idle too, so a broken start also goes away.
-- **Lifetime.** The server terminates itself `LIFETIME_HOURS` (default 4)
-  after boot. `./extend.sh 2` pushes that to 2 hours from now.
-- **AWS-side dead-man's switch.** An AWS schedule terminates the server 10
-  minutes after its lifetime, in case the server itself hangs.
-- **Nightly backstop.** The server shuts down at 2:00 Central every night.
+- **Lifetime.** The GPU server terminates itself `LIFETIME_HOURS` (default
+  4) after boot. `./extend.sh 2` pushes that to 2 hours from now. If
+  overflow continues, the front door launches a new one.
+- **AWS-side dead-man's switch.** An AWS schedule terminates the GPU server
+  10 minutes after its lifetime, in case the server itself hangs.
+- **Nightly backstop.** The GPU server shuts down at 2:00 Central every
+  night.
 - **Shutting down = terminating.** Nothing is left behind stopped and
   billing for disk.
-- **One server at a time.** `start.sh` refuses to start a second.
+- **One GPU server at a time.** `start.sh` refuses to start a second.
+- **The front door can only launch this one instance type, tagged as
+  ours.** Its role allows nothing else.
 - **Budget email**, if you set one up with `../sagemaker/00_budget.sh`.
 
-`g7e.2xlarge` costs a few dollars an hour on demand (the SageMaker version of
-the same machine is $4.20/h in Ohio), so a full 4-hour session is under $20.
-Run `./stop.sh` when you're done anyway.
+Costs:
+
+- GPU server: `g7e.2xlarge` is $3.36/h on demand in Ohio, so a full 4-hour
+  run is about $13.
+- Always on: front door about $3/month, its fixed IP about $3.60/month,
+  weights in S3 about $2/month per region.
 
 ## Before you start (one time)
 
@@ -66,65 +89,68 @@ cd ~/BadgerInfer && git pull && cd burst_prototype/ec2
 If `~/BadgerInfer` doesn't exist in this region's CloudShell, clone it
 first: `git clone https://github.com/qualiaMachine/BadgerInfer.git ~/BadgerInfer`.
 
-## Step 2 — Setup (one time)
+## Step 2 — Setup
 
 ```bash
 ./setup.sh
 ```
 
-Creates the server's role, a security group, a fixed IP and the vLLM API key
-(stored in SSM Parameter Store, never printed) in each region, and checks
-the weights, image and quota there. Fix anything it marks MISSING. Re-run it
-after changing `ALLOWED_CIDRS` or `REGIONS`.
+Creates:
 
-## Step 3 — Start the server
+- the GPU server's role and the front door's role;
+- the front door's fixed IP, TLS certificate (kept in SSM) and security
+  group;
+- in each region, the GPU server's security group (front door only) and the
+  vLLM API key (in SSM Parameter Store, never printed).
 
-```bash
-./start.sh
-```
+It also checks the weights, image and quota in each region, and copies the
+scripts the front door runs to S3. Fix anything marked MISSING.
 
-It tries each zone and prints `InsufficientInstanceCapacity` for the ones
-with no GPU free. When one works it prints `GOT ONE`, arms the dead-man's
-switch, attaches the fixed IP, then follows the boot:
+Re-run it after changing `GATEWAY_CIDRS`, `REGIONS` or any script here,
+then `./frontdoor.sh update`.
 
-```
-  15:02:11 booted
-  15:02:12 safety: lifetime 4 h, nightly shutdown 02:00:00 America/Chicago
-  15:02:40 weights downloaded (44G)
-  ...
-  15:09:30 READY
-```
+## Step 3 — Front door
 
-If no zone has a GPU, nothing is running; try again later. Note the time
-from launch to `READY`: that's how long overflow would wait for a cold start.
-First run (Dec 17) took 7 min; vLLM loading and warming up is 4 of that.
-
-CloudShell dropping doesn't matter here: the server keeps booting on its
-own. Check on it with `./status.sh` or `./logs.sh`.
-
-## Step 4 — Test
+The first time:
 
 ```bash
-./test.sh
+./frontdoor.sh up
 ```
 
-Short answer, `finish: stop`. Then speed:
+It launches the front door, attaches the fixed IP and installs itself
+(about 2 min). It ends with the address the gateway uses,
+`https://<fixed IP>/v1`. Then:
 
 ```bash
-./test.sh long
+./frontdoor.sh check
 ```
 
+`"gpu": null, "ready": false` means the front door is up and the GPU
+server is asleep. That's the normal resting state.
+
+## Step 4 — Wake the GPU server and test it
+
 ```bash
-./test.sh stream
+./frontdoor.sh wake && sleep 480 && ./frontdoor.sh check
+```
+
+`wake` launches the GPU server, as overflow would. After about 8 minutes,
+`check` should show `"ready": true`. If not, `./frontdoor.sh logs` shows the
+launch (which zones had no GPU) and `./logs.sh` the GPU server's boot.
+
+Then call vLLM on the GPU server itself:
+
+```bash
+./test.sh && ./test.sh long && ./test.sh stream
 ```
 
 Each prints output tokens/s; `stream` also prints time to the first token.
-Compare with the pilot (about 160 tokens/s for a single request). First run
-(Dec 17): 135 tokens/s short, 154 tokens/s long. There's no
-60-second limit here, unlike SageMaker.
+First run (Dec 17): 135 tokens/s short, 154 tokens/s long, close to the
+pilot's ~160. There's no 60-second limit here, unlike SageMaker.
 
-If something's wrong: `./logs.sh` (boot log, last vLLM lines, GPU memory),
-or `./logs.sh 200` for more vLLM lines.
+`./start.sh` also launches the GPU server, and follows its boot in the
+terminal. CloudShell dropping doesn't matter: the server keeps booting on
+its own.
 
 ## Step 5 — Stop
 
@@ -132,42 +158,50 @@ or `./logs.sh 200` for more vLLM lines.
 ./stop.sh
 ```
 
-Or walk away: it terminates itself after 20 idle minutes.
+Or walk away: it terminates itself after 20 idle minutes. `stop.sh` leaves
+the front door running; `./frontdoor.sh down` stops that too, and then the
+gateway's overflow gets connection errors instead of fast 503s.
 
-## Step 6 — Gateway (not built yet)
+## Step 6 — Gateway
 
-What's left before real overflow can reach it:
+[GATEWAY.md](../gateway/GATEWAY.md): the one-user test, then the
+production config.
 
-1. **Let the gateway in.** Put the gateway VM's outbound IP in
-   `ALLOWED_CIDRS` as `x.x.x.x/32`, then `./setup.sh`.
-2. **Encrypt the traffic.** vLLM serves plain HTTP on port 8000, so the API
-   key would cross the internet unencrypted. Options: vLLM's own TLS
-   (`--ssl-certfile`/`--ssl-keyfile`) with a self-signed cert the gateway is
-   told to trust, a campus DNS name with a real certificate, or a private
-   network link. Decide before sending real traffic.
-3. **Gateway config.** A test group that overflows to the server with the
-   `openai/` provider, like every other model, plus the pilot as the final
-   fallback for while the server is asleep or booting:
-   - `api_base: https://<fixed IP or DNS name>:8000/v1`
-   - `api_key: os.environ/BURST_VLLM_API_KEY`, a GitLab CI/CD variable
-     (Protected, Masked) holding the key from
-     `aws ssm get-parameter --name /badgerinfer-burst/vllm-api-key --with-decryption --query Parameter.Value --output text`
-4. **Waking it.** Unlike SageMaker, the gateway can't wake an EC2 server.
-   For now, `./start.sh` by hand or on a schedule for busy days. Automatic
-   wake-up (something watching pilot load and calling start) is a later
-   step.
+## Watching it
+
+```bash
+./frontdoor.sh events
+```
+
+Counts for the last 30 days, then a timeline:
+
+- wakes, and how many got a GPU or found none;
+- GPU hours and their approximate cost;
+- requests answered on AWS, and requests refused while it was asleep or
+  booting;
+- cold-start times, and which zones said `InsufficientInstanceCapacity`.
+
+`./frontdoor.sh events 7` covers the last 7 days. The raw log is
+`/var/lib/frontdoor/events.jsonl` on the front door.
+
+How much overflow the pilot absorbed before AWS took any is in the
+gateway's logs: see [GATEWAY.md](../gateway/GATEWAY.md#watching-it).
 
 ## Files
 
 | File | When | What it does |
 |------|------|--------------|
-| `ec2.env` | edit as needed | Regions, instance type, vLLM args, safety timers, `ALLOWED_CIDRS` |
-| `setup.sh` | once | Role, security group, fixed IP, API key; checks prerequisites |
-| `start.sh` | each session | Tries every zone until it gets a GPU, then follows the boot |
-| `userdata.sh` | (runs on the server) | Safety timers, weights, image, vLLM, idle watchdog |
-| `test.sh` | testing | Calls vLLM on the server; reports tokens/s |
-| `logs.sh` | troubleshooting | Boot log, vLLM log, GPU memory |
-| `status.sh` | any time | What's running and when it gets terminated |
-| `extend.sh` | as needed | Pushes the shutdown deadlines out |
-| `stop.sh` | end of session | Terminates the server |
+| `ec2.env` | edit as needed | Regions, instance types, vLLM args, safety timers, `GATEWAY_CIDRS`, wake settings |
+| `setup.sh` | once, and after changes | Roles, security groups, fixed IP, certificate, API key; checks prerequisites; uploads scripts |
+| `frontdoor.sh` | as needed | Front door: `up`, `update`, `check`, `wake`, `events`, `logs`, `cert`, `down` |
+| `frontdoor.py` | (runs on the front door) | Checks the key, forwards or answers 503, launches the GPU server, logs events |
+| `frontdoor_events.py` | (runs on the front door) | Summary for `frontdoor.sh events` |
+| `frontdoor_userdata.sh` | (runs on the front door) | Installs and starts `frontdoor.py` |
+| `start.sh` | by hand, or the front door | Tries every zone until it gets a GPU; follows the boot unless `--no-follow` |
+| `userdata.sh` | (runs on the GPU server) | Safety timers, weights, image, vLLM over HTTPS, idle watchdog |
+| `test.sh` | testing | Calls vLLM on the GPU server; reports tokens/s |
+| `logs.sh` | troubleshooting | GPU server boot log, vLLM log, GPU memory |
+| `status.sh` | any time | What's running (GPU server and front door) and when it gets terminated |
+| `extend.sh` | as needed | Pushes the GPU server's shutdown deadlines out |
+| `stop.sh` | end of session | Terminates the GPU server |
 | `destroy.sh` | end of prototype | Removes everything this folder created |

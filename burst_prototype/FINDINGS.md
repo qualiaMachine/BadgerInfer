@@ -10,7 +10,9 @@ only while it runs. Bursting to a *different* model was ruled out.
 
 **Where it stands:** the [EC2 prototype](ec2/RUNBOOK.md) works end to end
 (Dec 17): a g7e in Ohio, `READY` 7 min after launch, about 150 tokens/s for
-one request, the same as the pilot. Not yet wired into the gateway. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
+one request, the same as the pilot. A [front door](ec2/RUNBOOK.md) now
+wakes it on overflow, and the [gateway design](gateway/GATEWAY.md) is
+tested locally against LiteLLM 1.113.4 but not yet on the real gateway. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
 as far as AWS lets it, but AWS never gave it a GPU big enough for this
 model.
 
@@ -31,7 +33,7 @@ model.
 | Option | Same model? | Status | Main problem |
 |---|---|---|---|
 | SageMaker scale-to-zero | ✅ | Built, can't get GPUs | No capacity for any big-enough GPU; 60 s request limit; hourly credentials |
-| **EC2 server, launched on demand** | ✅ | **Works (Dec 17)** | g7e scarce (1 of 14 zones); gateway can't wake it |
+| **EC2 server, launched on demand** | ✅ | **Works (Dec 17)** | g7e scarce (1 of 14 zones); 7 min cold start |
 | EC2/SageMaker reserved capacity | ✅ | Not tried | Pay for the whole reservation, used or not |
 | Bedrock Custom Model Import | ❌ | Ruled out | No Qwen4 architecture, no quantized weights, max 128K context |
 | Bedrock's own hosted models | ❌ | Ruled out | Different models (Qwen3, GPT-OSS) |
@@ -64,8 +66,14 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
 - ✅ EC2's pool is much bigger than SageMaker's: got a g7e in Ohio when
   SageMaker never did.
 - ✅ The pilot's exact GPU and args. No request time limit.
-- ✅ The gateway calls it like any other model (`openai/`, vLLM API key).
-  No AWS credentials on the gateway.
+- ✅ The gateway calls it as a hidden second deployment of
+  `qwen4-35b-a3b` (`order: 2`), so users can't call it by name. Overflow
+  only, with fairness left to the existing per-key limiter. No AWS
+  credentials on the gateway. Details: [gateway/GATEWAY.md](gateway/GATEWAY.md).
+- ✅ Wakes on demand: an always-on front door (t4g.nano, ~$7/month with its
+  IP) answers 503 at once while the GPU server sleeps, and launches it
+  after 3 overflow requests in 2 minutes. Every wake, failed launch, cold
+  start and GPU hour is logged (`./frontdoor.sh events`).
 - ✅ Cold start 7 min, measured Dec 17: boot 0.5 min, 44 GB of weights
   from S3 in 1.2 min (image pull alongside, 2 min), vLLM load and warm-up
   4 min. About $6/month asleep.
@@ -73,9 +81,10 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
   over a 16,000-token answer (one request at a time).
 - ❌ Still scarce: 1 of 14 zone attempts got a g7e. `start.sh` tries every
   zone, but on a bad day none may have one.
-- ❌ The gateway can't wake it. Start by hand or on a schedule; automatic
-  wake-up needs something watching pilot load.
-- ❌ We own the server: TLS for the gateway link, firewall, image updates.
+- ❌ Overflow during the 7 min cold start gets fast errors (today it would
+  queue on the pilot). Anything reaching the front door counts as demand;
+  it doesn't check pilot load itself.
+- ❌ We own the servers: front door, certificate, firewall, image updates.
 
 ### Reserved capacity
 
@@ -168,7 +177,11 @@ cents).
 ## Open questions
 
 1. ~~EC2 cold start time and tokens/s on g7e.~~ 7 min; ~150 tokens/s per request (Dec 17).
-2. How the gateway link is secured (TLS) and how the server gets woken.
+2. ~~How the gateway link is secured and how the server gets woken.~~ Front
+   door with a pinned certificate, gateway IP only; wakes on overflow
+   (Dec 17, tested locally). Next: the one-user test on the real gateway.
 3. Is a g7e there on the days we actually need it? Repeat the EC2 zone check
    at busy times before relying on it.
 4. Would reserved capacity for known crunch weeks be worth the cost?
+5. Does `max_parallel_requests` on the pilot need dividing by the gateway's
+   worker count? Depends on `se-litellm`'s `num_workers`.

@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Summary of the front door's event log (./frontdoor.sh events runs this on it).
+
+    python3 frontdoor_events.py [events.jsonl] [--days N]
+"""
+import collections
+import json
+import sys
+import time
+
+GPU_PER_HOUR = 3.36  # g7e.2xlarge on-demand, us-east-2, Dec 2026
+
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+path = args[0] if args else "/var/lib/frontdoor/events.jsonl"
+days = float(sys.argv[sys.argv.index("--days") + 1]) if "--days" in sys.argv else 30
+since = time.time() - days * 86400
+try:
+    ev = [e for e in map(json.loads, open(path)) if e["ts"] >= since]
+except FileNotFoundError:
+    sys.exit("No events yet.")
+
+def when(ts):
+    return time.strftime("%m-%d %H:%M", time.gmtime(ts))
+
+count = collections.Counter(e["event"] for e in ev)
+refused = collections.Counter(e["reason"] for e in ev if e["event"] == "refused")
+fwd = [e for e in ev if e["event"] == "forwarded"]
+ready = [e for e in ev if e["event"] == "gpu_ready"]
+gone = [e for e in ev if e["event"] == "gpu_gone"]
+hours = sum(e["up_s"] for e in gone) / 3600
+
+print(f"Last {days:g} days (UTC times)")
+print(f"  wakes: {count['launch_start']}   got a GPU: {count['launch_ok']}   no GPU free: {count['launch_failed']}")
+print(f"  GPU hours (finished runs): {hours:.1f}  =  about ${hours * GPU_PER_HOUR:.0f}")
+print(f"  requests answered on AWS: {len(fwd)}  ({sum(1 for e in fwd if e['status'] == 200 and e['complete'])} complete 200s)")
+print(f"  requests refused while AWS wasn't ready: {sum(refused.values())}  "
+      + "  ".join(f"{k}={v}" for k, v in refused.most_common()))
+if ready:
+    cs = sorted(e["cold_start_s"] / 60 for e in ready)
+    print(f"  cold start (launch to ready): min {cs[0]:.1f}  median {cs[len(cs) // 2]:.1f}  max {cs[-1]:.1f} min")
+print()
+print("Timeline")
+for e in ev:
+    k = e["event"]
+    if k == "launch_start":
+        print(f"  {when(e['ts'])}  wake ({e.get('reason')})")
+    elif k == "launch_ok":
+        print(f"  {when(e['ts'])}    got {e.get('instance')} in {e.get('region')} after {e['seconds']} s; zones: {'; '.join(e['zones'])}")
+    elif k == "launch_failed":
+        print(f"  {when(e['ts'])}    NO GPU after {e['seconds']} s; zones: {'; '.join(e['zones'])}")
+    elif k == "gpu_ready":
+        print(f"  {when(e['ts'])}    ready, {e['cold_start_s'] / 60:.1f} min after launch ({e.get('zone')})")
+    elif k == "gpu_unhealthy":
+        print(f"  {when(e['ts'])}    vLLM stopped answering on {e['instance']}")
+    elif k == "gpu_gone":
+        print(f"  {when(e['ts'])}  asleep again, ran {e['up_s'] / 3600:.2f} h")
