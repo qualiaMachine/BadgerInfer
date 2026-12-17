@@ -153,7 +153,7 @@ cents).
 
 ## Account facts
 
-- Account `doit-rci-model-gateway` (845813778395), under the UW AWS
+- Account `doit-rci-model-gateway`, under the UW AWS
   organization.
 - The org blocks creating IAM users (`iam:CreateUser`). Roles work; assumed
   roles last 1 hour.
