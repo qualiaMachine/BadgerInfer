@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# What exists and what is billing right now, in every region in REGIONS.
+source "$(dirname "$0")/common.sh"
+for r in $REGIONS; do
+  in_region "$r"
+  echo "== ${R}"
+  out="$(aws ec2 describe-instances \
+    --filters "Name=tag:Project,Values=${PREFIX}" "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down" \
+    --query 'Reservations[].Instances[].[InstanceId,State.Name,InstanceType,Placement.AvailabilityZone,LaunchTime,PublicIpAddress]' \
+    --output text)"
+  if [ -n "$out" ]; then echo "  server (billing while pending/running):"; echo "$out" | sed 's/^/    /'
+  else echo "  no server (nothing billing by the hour)"; fi
+  printf '  AWS dead-man: '
+  aws scheduler get-schedule --group-name "$SCHED_GROUP" --name ec2-deadman \
+    --query '[ScheduleExpression, Target.Input]' --output text 2>/dev/null || echo "not set"
+done

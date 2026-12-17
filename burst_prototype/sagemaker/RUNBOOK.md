@@ -1,5 +1,11 @@
 # Burst prototype: SageMaker scale-to-zero
 
+> **Superseded by the [EC2 prototype](../ec2/RUNBOOK.md).** In Dec 2026
+> SageMaker never got a GPU big enough for this model (every attempt failed
+> with `InsufficientInstanceCapacity`). Kept for reference and because the
+> EC2 prototype reuses its bucket and image (steps 1–4). Full story:
+> [FINDINGS.md](../FINDINGS.md).
+
 Prototype for sending the gateway's overflow to AWS **without changing the
 model**. The burst copy runs the pilot's exact `qwen4-35b-a3b`: the same
 weights (RadixArk NVFP4 checkpoint, `qwen4-35b-a3b-nvfp4`), the same pinned

@@ -1,0 +1,168 @@
+# Cloud bursting: findings (Dec 2026)
+
+Admin notes on sending the gateway's overflow to AWS when the two pilot GPUs
+are busy. What was tried, what AWS allowed, and why. Read this before
+picking the project back up.
+
+**Goal:** when the pilot is saturated, serve the *same* model
+(`qwen4-35b-a3b`: same weights, same vLLM version and args) from AWS, paying
+only while it runs. Bursting to a *different* model was ruled out.
+
+**Where it stands:** the [EC2 prototype](ec2/RUNBOOK.md) is built but not
+yet run end to end. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
+as far as AWS lets it, but AWS never gave it a GPU big enough for this
+model.
+
+## The model's hardware needs
+
+- Weights are 47 GB (RadixArk NVFP4 checkpoint), so one GPU needs more than
+  48 GB: RTX PRO 6000 96 GB (`g7e`), H100 80 GB (`p5.4xlarge`), or the
+  weights split across several smaller GPUs.
+- The pinned vLLM runs this checkpoint (`modelopt_mixed`) on any NVIDIA GPU
+  from SM75 (Turing) up. Blackwell runs the 4-bit layers natively; older
+  GPUs use vLLM's Marlin kernels. Same model either way, outputs not
+  bit-identical across GPU types.
+- KV cache is small: only 10 of 40 layers keep one, about 10 KB/token in
+  FP8, so a full 262K-token context needs about 3 GB.
+
+## Options
+
+| Option | Same model? | Status | Main problem |
+|---|---|---|---|
+| SageMaker scale-to-zero | ✅ | Built, can't get GPUs | No capacity for any big-enough GPU; 60 s request limit; hourly credentials |
+| **EC2 server, launched on demand** | ✅ | **Built, next to test** | g7e scarce (1 of 14 zones); gateway can't wake it |
+| EC2/SageMaker reserved capacity | ✅ | Not tried | Pay for the whole reservation, used or not |
+| Bedrock Custom Model Import | ❌ | Ruled out | No Qwen4 architecture, no quantized weights, max 128K context |
+| Bedrock's own hosted models | ❌ | Ruled out | Different models (Qwen3, GPT-OSS) |
+| More on-prem GPUs | ✅ | Not this project | Capital cost, lead time |
+
+### SageMaker scale-to-zero ([prototype](sagemaker/RUNBOOK.md))
+
+An inference component that scales to zero copies when idle and wakes on the
+first request. The gateway (LiteLLM `sagemaker_chat`) sends overflow there
+and falls back to the pilot while it wakes.
+
+- ✅ Fully managed: scale-to-zero, wake-on-request, instance fallbacks
+  (instance pools) all built in.
+- ✅ $2–3/month asleep (S3 + ECR).
+- ❌ **Couldn't get a GPU.** Every attempt for a box big enough for this
+  model failed with `InsufficientInstanceCapacity` after a 15–20 min wait
+  (table below). Only small single GPUs (1× L40S, too small) came up.
+- ❌ Hard 60-second limit per request. Long reasoning answers at ~160
+  tokens/s pass that; never tested, for lack of a GPU.
+- ❌ 20–30 min cold start: new machine plus a 47 GB download every wake.
+- ❌ The gateway would need AWS credentials. The UW org blocks IAM users, and
+  assumed-role credentials last 1 hour, so production needs IAM Roles
+  Anywhere or an exception from the UW AWS team.
+
+### EC2 server, launched on demand ([prototype](ec2/RUNBOOK.md))
+
+`start.sh` launches a fresh `g7e.2xlarge` in whichever zone has one, loads
+the weights from S3, and runs vLLM. The server terminates itself when idle.
+
+- ✅ EC2's pool is much bigger than SageMaker's: got a g7e in Ohio when
+  SageMaker never did.
+- ✅ The pilot's exact GPU and args. No request time limit.
+- ✅ The gateway calls it like any other model (`openai/`, vLLM API key).
+  No AWS credentials on the gateway.
+- ✅ Expected cold start 5–10 min (to be measured), about $6/month asleep.
+- ❌ Still scarce: 1 of 14 zone attempts got a g7e. `start.sh` tries every
+  zone, but on a bad day none may have one.
+- ❌ The gateway can't wake it. Start by hand or on a schedule; automatic
+  wake-up needs something watching pilot load.
+- ❌ We own the server: TLS for the gateway link, firewall, image updates.
+
+### Reserved capacity
+
+AWS sells guaranteed capacity: EC2 On-Demand Capacity Reservations (can be
+created on the spot when capacity exists, cancelled any time, billed while
+held), EC2 Capacity Blocks for ML, and SageMaker training plans. Turns "may
+fail when needed" into "paid whether used or not". Worth it for predictable
+crunches (e.g. finals week), not as the default.
+
+### Bedrock Custom Model Import
+
+Checked against the [AWS docs](https://docs.aws.amazon.com/bedrock/latest/userguide/model-customization-import-model.html)
+in Dec 2026. Supports Llama, Mistral/Mixtral, Qwen2/2.5/2.5-VL, Qwen3,
+GPT-OSS; transformers 4.51.3; no quantized models; under 128K context; no
+embedding models. Of our models only `churro-3b` (Qwen2.5-VL, BF16)
+qualifies, and it's low-traffic and already wakes on demand on the pilot.
+New architectures arrive only when AWS adds them.
+
+## Capacity tests
+
+All `InsufficientInstanceCapacity` failures took 15–20 min on SageMaker and
+seconds on EC2.
+
+| Date (UTC) | Service | Account | Region | Instance | Result |
+|---|---|---|---|---|---|
+| Dec 15 | SageMaker | burst | us-east-2 | ml.g7e.2xlarge | ❌ ×2 |
+| Dec 16 15:42 | SageMaker | burst | us-east-2 | g7e 2xl → 4xl → 8xl pools | ❌ |
+| Dec 16 16:39 | SageMaker | burst | us-west-2 | g7e 2xl → 4xl → 8xl pools | ❌ |
+| Dec 16 17:20 | SageMaker | burst | us-west-2 | ml.g6e.2xlarge (1× L40S) | ❌ |
+| Dec 16 17:39 | SageMaker | burst | us-west-2 | ml.m5.large (CPU) | ✅ 3 min |
+| Dec 16 18:13 | SageMaker | older account | us-east-2 | ml.g6e.2xlarge | ✅ 3 min |
+| Dec 16 18:17 | SageMaker | older account | us-east-2 | ml.g7e.2xlarge | ❌ |
+| Dec 16 18:37 | SageMaker | burst | us-east-2 | ml.g6e.2xlarge | ✅ 3 min |
+| Dec 16 18:47 | SageMaker | burst | us-east-2 | g6e 12xl → 24xl pools (4× L40S) | ❌ |
+| Dec 16 19:14 | SageMaker | burst | us-east-2 | ml.g6.12xlarge (4× L4) | ❌ |
+| Dec 16 19:30 | SageMaker | burst | us-east-2 | ml.p5.4xlarge (1× H100) | quota 0 |
+| Dec 17 | EC2 | burst | us-east-2, us-west-2 | g6e.12xlarge, every zone (7) | ❌ |
+| Dec 17 | EC2 | burst | us-west-2 | g7e.2xlarge, every zone (4) | ❌ |
+| Dec 17 | EC2 | burst | us-east-2 | g7e.2xlarge, every zone (3) | ✅ **us-east-2c**, ❌ 2a, 2b |
+
+What this showed:
+
+- The burst account isn't blocked from GPUs: the same single L40S came up in
+  3 min on it and on an older account.
+- g7e was refused on both accounts. Scarcity, not the account.
+- Small single GPUs are easy; anything newer or bigger (4-GPU boxes, H100)
+  was not, at least that week.
+- EC2 had a g7e when SageMaker didn't. Their pools are separate.
+
+### Checking capacity without launching anything
+
+EC2 Spot placement scores (1–10, per region) are the closest thing AWS
+publishes. They're for Spot and EC2, so only a hint for on-demand and
+SageMaker: on Dec 16, g7e scored 9 in Oregon, where SageMaker and EC2 both
+failed the next day.
+
+```bash
+for t in g7e.2xlarge g6e.12xlarge; do echo "== $t"; aws ec2 get-spot-placement-scores --instance-types $t --target-capacity 1 --region-names us-east-1 us-east-2 us-west-2 --region us-east-2 --query 'SpotPlacementScores[].[Region,Score]' --output text; done
+```
+
+The real test is cheap: `../sagemaker/probe.sh <type>` (SageMaker, a few
+cents if it gets one), or an EC2 launch-and-terminate per zone (seconds,
+cents).
+
+## Account facts
+
+- Account `doit-rci-model-gateway` (845813778395), under the UW AWS
+  organization.
+- The org blocks creating IAM users (`iam:CreateUser`). Roles work; assumed
+  roles last 1 hour.
+- Quotas raised: SageMaker endpoint usage 1 for each g7e/g6e/g6 size tried;
+  EC2 G and VT on-demand 64 vCPUs in us-east-2 and us-west-2. H100
+  (`ml.p5.4xlarge`) endpoint quota is 0.
+- SageMaker hourly prices in Ohio: ml.g7e.2xlarge $4.20, ml.g6e.12xlarge
+  $13.12, ml.g6.12xlarge $5.75, ml.p5.4xlarge $7.91.
+- Weights and image live in both Ohio and Oregon
+  (`badgerinfer-burst-<account>-<region>` buckets, `badgerinfer-burst/vllm-openai` ECR repos).
+
+## Practical lessons
+
+- CloudShell ends sessions after 20–30 min without keystrokes, which kills
+  running scripts. Everything here is safe to re-run, and the EC2 start
+  doesn't depend on CloudShell after launch.
+- CloudShell's home folder is per region: switching the console region
+  shows a different (maybe empty) home.
+- `aws service-quotas list-service-quotas` gets throttled if called a lot;
+  `get-service-quota` with a quota code doesn't.
+
+## Open questions
+
+1. EC2 cold start time and tokens/s on g7e (run the EC2 prototype).
+2. How the gateway link is secured (TLS) and how the server gets woken.
+3. Is a g7e there on the days we actually need it? Repeat the EC2 zone check
+   at busy times before relying on it.
+4. Would reserved capacity for known crunch weeks be worth the cost?

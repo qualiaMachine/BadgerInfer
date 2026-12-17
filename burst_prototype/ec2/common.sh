@@ -1,0 +1,75 @@
+# shellcheck shell=bash
+# Sourced by the other scripts. Loads ec2.env and derives account values.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "$HERE/ec2.env"
+export AWS_PAGER=""
+
+ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${ROLE}"
+SCHED_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${SCHED_ROLE}"
+
+log() { printf '\n== %s UTC  %s\n' "$(date -u +%H:%M)" "$*"; }
+
+# Point every following aws call at one region. CloudShell sets AWS_REGION
+# to its own region, which beats AWS_DEFAULT_REGION, so set both.
+in_region() {
+  R="$1"
+  export AWS_REGION="$R" AWS_DEFAULT_REGION="$R"
+  BUCKET="${PREFIX}-${ACCOUNT_ID}-${R}"
+  ECR_HOST="${ACCOUNT_ID}.dkr.ecr.${R}.amazonaws.com"
+  IMAGE="${ECR_HOST}/${ECR_REPO}:${VLLM_TAG}"
+}
+in_region "${REGIONS%% *}"
+
+# Our instances that aren't gone yet, in the current region.
+our_instances() {
+  aws ec2 describe-instances \
+    --filters "Name=tag:Project,Values=${PREFIX}" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+    --query 'Reservations[].Instances[].InstanceId' --output text
+}
+
+# Find our live instance in any region; sets ID and switches to its region.
+find_instance() {
+  local r id
+  for r in $REGIONS; do
+    in_region "$r"
+    id="$(our_instances)"
+    if [ -n "$id" ]; then ID="${id%%[[:space:]]*}"; return 0; fi
+  done
+  echo "No burst instance is running (checked: ${REGIONS})."; return 1
+}
+
+# Run a bash script on the instance through AWS Systems Manager and print
+# its output. No open ports or SSH needed. Args: instance id, script text,
+# max seconds to wait (default 120).
+on_instance() {
+  local id="$1" script="$2" max="${3:-120}" b64 params cmd st waited=0
+  b64="$(printf '%s' "$script" | base64 -w0)"
+  params="$(jq -cn --arg c "echo $b64 | base64 -d | bash" --arg t "$max" \
+    '{commands:[$c], executionTimeout:[$t]}')"
+  cmd="$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
+    --parameters "$params" --query Command.CommandId --output text 2>/dev/null)" || return 1
+  while :; do
+    sleep 3; waited=$((waited + 3))
+    st="$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
+      --query Status --output text 2>/dev/null || echo Pending)"
+    case "$st" in Success|Failed|TimedOut|Cancelled) break ;; esac
+    [ "$waited" -ge $((max + 30)) ] && break
+  done
+  aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" \
+    --query StandardOutputContent --output text 2>/dev/null
+  [ "$st" = Success ]
+}
+
+# AWS-side dead-man's switch: terminate this instance at a UTC time.
+arm_deadman() {  # instance id, "YYYY-MM-DDTHH:MM:SS"
+  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name ec2-deadman >/dev/null 2>&1 || true
+  aws scheduler create-schedule --group-name "$SCHED_GROUP" --name ec2-deadman \
+    --schedule-expression "at($2)" --schedule-expression-timezone UTC \
+    --flexible-time-window Mode=OFF --action-after-completion DELETE \
+    --target "$(jq -cn --arg role "$SCHED_ROLE_ARN" --arg input "{\"InstanceIds\":[\"$1\"]}" \
+      '{Arn:"arn:aws:scheduler:::aws-sdk:ec2:terminateInstances", RoleArn:$role, Input:$input,
+        RetryPolicy:{MaximumRetryAttempts:5, MaximumEventAgeInSeconds:3600}}')" >/dev/null
+}
