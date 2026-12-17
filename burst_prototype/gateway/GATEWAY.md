@@ -190,7 +190,7 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
 ```yaml
   # Burst test, Dec 2026. Remove after testing.
   # The pilot, capped at 1 request at a time so the next one overflows to AWS.
-  - model_name: zz-burst-test
+  - model_name: qwen4-35b-a3b-burst-test
     litellm_params:
       model: <same as the qwen4-35b-a3b block>
       api_base: <same as the qwen4-35b-a3b block>
@@ -200,7 +200,7 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
     model_info:
       access_groups: ["burst-test"]   # only teams given this group can call it
   # AWS, through the burst front door (burst_prototype/ec2 in BadgerInfer).
-  - model_name: zz-burst-test
+  - model_name: qwen4-35b-a3b-burst-test
     litellm_params:
       model: hosted_vllm/qwen4-35b-a3b
       api_base: https://<front door IP>/v1
@@ -211,7 +211,7 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
     model_info:
       access_groups: ["burst-test"]
   # The pilot again, uncapped: overflow AWS can't take waits here.
-  - model_name: zz-burst-test
+  - model_name: qwen4-35b-a3b-burst-test
     litellm_params:
       model: <same as the qwen4-35b-a3b block>
       api_base: <same as the qwen4-35b-a3b block>
@@ -224,7 +224,7 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
 For `ssl_verify`, use the path the container sees: find where `config/` is
 mounted in the deploy job or compose file. Merge, and wait for the pipeline.
 
-Only teams with the `burst-test` group can call `zz-burst-test` or see it
+Only teams with the `burst-test` group can call `qwen4-35b-a3b-burst-test` or see it
 in `/v1/models`.
 
 **Test with AWS awake.** In CloudShell:
@@ -272,7 +272,7 @@ Then:
 
 That shows the wake, the zones tried, the cold start and the requests.
 
-**Clean up:** remove the `zz-burst-test` blocks from the config, and
+**Clean up:** remove the `qwen4-35b-a3b-burst-test` blocks from the config, and
 `burst-test` from your team's list. Leave
 `BURST_VLLM_API_KEY` and the certificate for production. The GPU server
 shuts itself down after 20 idle minutes, or `./stop.sh`.

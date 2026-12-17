@@ -69,7 +69,7 @@ def label(served, aws_ip):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--gateway", default="https://llm-gw01.doit.wisc.edu/v1")
-    p.add_argument("--model", default="zz-burst-test")
+    p.add_argument("--model", default="qwen4-35b-a3b-burst-test")
     p.add_argument("--parallel", type=int, default=4, help="requests sent at once per round (default 4)")
     p.add_argument("--max-tokens", type=int, default=300)
     p.add_argument("--rounds", type=int, default=1)

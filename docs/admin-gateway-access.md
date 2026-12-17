@@ -174,7 +174,7 @@ small call, and deletes the key:
 
 ```powershell
 python scripts\provision_gateway_keys.py --check-models test
-python scripts\provision_gateway_keys.py --check-models test --try qwen4-35b-a3b zz-burst-test
+python scripts\provision_gateway_keys.py --check-models test --try qwen4-35b-a3b qwen4-35b-a3b-burst-test
 ```
 
 A model the team may not call comes back `refused` with a `401`.
