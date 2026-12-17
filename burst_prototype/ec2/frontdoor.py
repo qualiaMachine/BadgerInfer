@@ -86,7 +86,8 @@ def find_gpu():
             {"Name": "instance-state-name", "Values": ["pending", "running"]}])
         for rsv in res["Reservations"]:
             for i in rsv["Instances"]:
-                return {"id": i["InstanceId"], "type": i["InstanceType"], "region": region, "state": i["State"]["Name"],
+                return {"id": i["InstanceId"], "type": i["InstanceType"], "market": i.get("InstanceLifecycle", "on-demand"),
+                        "region": region, "state": i["State"]["Name"],
                         "ip": i.get("PublicIpAddress"), "zone": i["Placement"]["AvailabilityZone"],
                         "launched": i["LaunchTime"].timestamp()}
     return None
@@ -110,9 +111,10 @@ async def watch(app):
                 log.info("GPU server: %s, ready=%s", gpu, ready)
             if old_id and old_id != new_id:
                 up = time.time() - S.gpu["launched"]
-                event("gpu_gone", instance=old_id, type=S.gpu["type"], region=S.gpu["region"], up_s=round(up))
+                event("gpu_gone", instance=old_id, type=S.gpu["type"], market=S.gpu["market"],
+                      region=S.gpu["region"], up_s=round(up))
             if ready and not S.ready and gpu:
-                event("gpu_ready", instance=new_id, type=gpu["type"], region=gpu["region"], zone=gpu["zone"],
+                event("gpu_ready", instance=new_id, type=gpu["type"], market=gpu["market"], region=gpu["region"], zone=gpu["zone"],
                       cold_start_s=round(time.time() - gpu["launched"]),
                       since_wake_s=round(time.time() - S.launch_started) if S.launch_started else None)
             if ready is False and S.ready and gpu and old_id == new_id:

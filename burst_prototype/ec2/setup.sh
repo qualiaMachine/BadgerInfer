@@ -53,17 +53,26 @@ cat > "$T/fd.json" <<J
  {"Effect":"Allow","Action":"ec2:RunInstances","Resource":"arn:aws:ec2:*:${ACCOUNT_ID}:instance/*",
   "Condition":{"StringEquals":{"ec2:InstanceType":${types_json},"aws:RequestTag/Project":"${PREFIX}","aws:RequestTag/Role":"gpu"}}},
  {"Effect":"Allow","Action":"ec2:RunInstances","Resource":["arn:aws:ec2:*::image/*","arn:aws:ec2:*:${ACCOUNT_ID}:subnet/*",
-  "arn:aws:ec2:*:${ACCOUNT_ID}:network-interface/*","arn:aws:ec2:*:${ACCOUNT_ID}:security-group/*","arn:aws:ec2:*:${ACCOUNT_ID}:volume/*"]},
+  "arn:aws:ec2:*:${ACCOUNT_ID}:network-interface/*","arn:aws:ec2:*:${ACCOUNT_ID}:security-group/*","arn:aws:ec2:*:${ACCOUNT_ID}:volume/*",
+  "arn:aws:ec2:*:${ACCOUNT_ID}:spot-instances-request/*"]},
  {"Effect":"Allow","Action":"ec2:CreateTags","Resource":"*","Condition":{"StringEquals":{"ec2:CreateAction":"RunInstances"}}},
  {"Effect":"Allow","Action":["ec2:DescribeInstances","ec2:DescribeImages","ec2:DescribeSecurityGroups","ec2:DescribeInstanceTypeOfferings"],"Resource":"*"},
  {"Effect":"Allow","Action":"iam:PassRole","Resource":["arn:aws:iam::${ACCOUNT_ID}:role/${ROLE}","arn:aws:iam::${ACCOUNT_ID}:role/${SCHED_ROLE}"]},
  {"Effect":"Allow","Action":"ssm:GetParameter","Resource":["arn:aws:ssm:*:${ACCOUNT_ID}:parameter${KEY_PARAM}","arn:aws:ssm:*::parameter/aws/service/*",
   "arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_CERT_PARAM}","arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_TLSKEY_PARAM}"]},
  {"Effect":"Allow","Action":["scheduler:CreateSchedule","scheduler:DeleteSchedule"],"Resource":"arn:aws:scheduler:*:${ACCOUNT_ID}:schedule/${SCHED_GROUP}/*"},
- {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/*"}
+ {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/*"},
+ {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-*"}
 ]}
 J
 ec2_role "$FD_ROLE" "$T/fd.json"
+
+# Spot launches need AWS's own spot role, made once per account.
+case " $MARKETS " in *" spot "*)
+  aws iam get-role --role-name AWSServiceRoleForEC2Spot >/dev/null 2>&1 \
+    || { aws iam create-service-linked-role --aws-service-name spot.amazonaws.com >/dev/null \
+         && echo "  created AWS's spot role (AWSServiceRoleForEC2Spot)"; } ;;
+esac
 
 log "Role ${SCHED_ROLE} (dead-man's switch)"
 aws iam get-role --role-name "$SCHED_ROLE" >/dev/null 2>&1 \
@@ -139,6 +148,10 @@ for r in $REGIONS; do
   q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --query Quota.Value --output text 2>/dev/null || echo '?')"
   need="$(aws ec2 describe-instance-types --instance-types $INSTANCE_TYPES --query 'max(InstanceTypes[].VCpuInfo.DefaultVCpus)' --output text 2>/dev/null || echo '?')"
   echo "  G/VT vCPU quota: ${q} (need ${need} for the largest of ${INSTANCE_TYPES})"
+  case " $MARKETS " in *" spot "*)
+    q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-3819A6DF --query Quota.Value --output text 2>/dev/null || echo '?')"
+    echo "  G/VT spot vCPU quota: ${q} (need ${need})" ;;
+  esac
 
   # API key: one key for all regions, so the gateway config never changes.
   if [ -z "$KEY" ]; then

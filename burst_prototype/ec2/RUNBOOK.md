@@ -27,9 +27,12 @@ gateway ──HTTPS 443──▶ front door (t4g.micro, always on, fixed IP) ─
 - **The GPU server only runs when needed.** The front door (or `start.sh`)
   launches a fresh one, and it deletes itself (terminates) after 20 idle
   minutes. It only accepts connections from the front door's IP.
-- **Any zone, any region.** g7e GPUs are scarce: in Dec 2026, 1 of 14 zone
-  attempts got one. Each launch tries every zone in every region in
-  `REGIONS` until one has a GPU free.
+- **Any zone, any region, any size, then spot.** g7e GPUs are scarce: in
+  Dec 2026, 1 of 14 zone attempts got one. Each launch tries every zone in
+  every region in `REGIONS`, for each of `INSTANCE_TYPES` (same GPU,
+  cheapest first), on demand and then as spot (`MARKETS`), until one is
+  free. A spot server can be taken back by AWS at 2 minutes' notice; its
+  in-flight requests then fail over to the pilot.
 - **Weights load at boot** from S3 to the GPU server's own fast disk (about
   1–2 min), while the image downloads in parallel. Then vLLM starts.
   Launch to ready took 7 min on the first run.
@@ -72,11 +75,28 @@ Costs:
 
 1. **The SageMaker prototype's storage.** The weights bucket and image repo
    come from `../sagemaker` (`01_iam.sh`, `02_image.sh` and the weight
-   upload in its steps 1–4), in every region in `REGIONS`. Ohio and Oregon
+   upload in its steps 1–4), in every region in `REGIONS` (see "Adding a
+   region" below). Ohio and Oregon
    already have both.
 2. **EC2 GPU quota.** **Service Quotas > Amazon EC2 > Running On-Demand G
-   and VT instances** must be at least 8 (vCPUs) in each region. Ohio and
-   Oregon were raised to 64 in Dec 2026.
+   and VT instances** must cover the largest of `INSTANCE_TYPES` (32 vCPUs
+   for `g7e.8xlarge`) in each region. Ohio and Oregon were raised to 64 in
+   Dec 2026. With spot in `MARKETS`, **All G and VT Spot Instance Requests**
+   needs the same. `setup.sh` shows both.
+
+## Adding a region
+
+For example Virginia (`us-east-1`), already in `REGIONS`. The SageMaker
+scripts make the bucket and image repo; the weights are copied AWS-to-AWS
+from Ohio (about $1, then about $2/month to keep):
+
+```bash
+cd ~/BadgerInfer/burst_prototype/sagemaker && sed -i 's/^REGION=.*/REGION=us-east-1/' burst.env && ./01_iam.sh && ./02_image.sh && A=$(aws sts get-caller-identity --query Account --output text) && aws s3 sync s3://badgerinfer-burst-$A-us-east-2/qwen4-35b-a3b-nvfp4/ s3://badgerinfer-burst-$A-us-east-1/qwen4-35b-a3b-nvfp4/ --source-region us-east-2 --region us-east-1 && sed -i 's/^REGION=.*/REGION=us-east-2/' burst.env
+```
+
+Request the G and VT quotas there too (Before you start, step 2), then
+`./setup.sh && ./frontdoor.sh update` here. Until the weights are there,
+launches skip the region.
 
 ## Step 1 — Open CloudShell and get the scripts
 
@@ -213,7 +233,7 @@ gateway's logs: see [GATEWAY.md](../gateway/GATEWAY.md#watching-it).
 | `frontdoor.py` | (runs on the front door) | Checks the key, forwards or answers 503, launches the GPU server, logs events |
 | `frontdoor_events.py` | (runs on the front door) | Summary for `frontdoor.sh events` |
 | `frontdoor_userdata.sh` | (runs on the front door) | Installs and starts `frontdoor.py` |
-| `start.sh` | by hand, or the front door | Tries every zone until it gets a GPU; follows the boot unless `--no-follow` |
+| `start.sh` | by hand, or the front door | Tries every zone, size and market until it gets a GPU; follows the boot unless `--no-follow` |
 | `userdata.sh` | (runs on the GPU server) | Safety timers, weights, image, vLLM over HTTPS, idle watchdog |
 | `test.sh` | testing | Calls vLLM on the GPU server; reports tokens/s |
 | `logs.sh` | troubleshooting | GPU server boot log, vLLM log, GPU memory |

@@ -28,12 +28,15 @@ refused = collections.Counter(e["reason"] for e in ev if e["event"] == "refused"
 fwd = [e for e in ev if e["event"] == "forwarded"]
 ready = [e for e in ev if e["event"] == "gpu_ready"]
 gone = [e for e in ev if e["event"] == "gpu_gone"]
-hours = sum(e["up_s"] for e in gone) / 3600
-cost = sum(e["up_s"] / 3600 * PER_HOUR.get(e.get("type", "g7e.2xlarge"), 5.27) for e in gone)
+od = [e for e in gone if e.get("market", "on-demand") != "spot"]
+spot = [e for e in gone if e.get("market") == "spot"]
+hours = sum(e["up_s"] for e in od) / 3600
+cost = sum(e["up_s"] / 3600 * PER_HOUR.get(e.get("type", "g7e.2xlarge"), 5.27) for e in od)
+spot_hours = sum(e["up_s"] for e in spot) / 3600
 
 print(f"Last {days:g} days (UTC times)")
 print(f"  wakes: {count['launch_start']}   got a GPU: {count['launch_ok']}   no GPU free: {count['launch_failed']}")
-print(f"  GPU hours (finished runs): {hours:.1f}  =  about ${cost:.0f}")
+print(f"  GPU hours (finished runs): on demand {hours:.1f} = about ${cost:.0f};  spot {spot_hours:.1f} (price varies, Cost Explorer)")
 print(f"  requests answered on AWS: {len(fwd)}  ({sum(1 for e in fwd if e['status'] == 200 and e['complete'])} complete 200s)")
 print(f"  requests refused while AWS wasn't ready: {sum(refused.values())}  "
       + "  ".join(f"{k}={v}" for k, v in refused.most_common()))
@@ -51,8 +54,8 @@ for e in ev:
     elif k == "launch_failed":
         print(f"  {when(e['ts'])}    NO GPU after {e['seconds']} s; zones: {'; '.join(e['zones'])}")
     elif k == "gpu_ready":
-        print(f"  {when(e['ts'])}    ready, {e['cold_start_s'] / 60:.1f} min after launch ({e.get('type', '')} in {e.get('zone')})")
+        print(f"  {when(e['ts'])}    ready, {e['cold_start_s'] / 60:.1f} min after launch ({e.get('type', '')} {e.get('market', '')} in {e.get('zone')})")
     elif k == "gpu_unhealthy":
         print(f"  {when(e['ts'])}    vLLM stopped answering on {e['instance']}")
     elif k == "gpu_gone":
-        print(f"  {when(e['ts'])}  asleep again, ran {e['up_s'] / 3600:.2f} h")
+        print(f"  {when(e['ts'])}  asleep again, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}")

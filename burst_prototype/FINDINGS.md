@@ -186,7 +186,13 @@ cents).
 3. Is a g7e there on the days we actually need it? Repeat the EC2 zone check
    at busy times before relying on it. Since Dec 17 the launch also falls
    back to `g7e.4xlarge` and `g7e.8xlarge` (same single GPU, $4.00 and
-   $5.27/h against $3.36/h), which may be separate capacity.
+   $5.27/h against $3.36/h), which may be separate capacity. When none of
+   those is free on demand, it tries spot, and Virginia (us-east-1) was
+   added as a third region.
+7. Spot as a fallback (added Dec 17, not yet run): spot placement scores
+   were 9/10 for g7e.2xlarge in Oregon and the larger sizes in Ohio while
+   on demand failed in every zone. How often does a spot server get taken
+   back mid-burst?
 4. Would reserved capacity for known crunch weeks be worth the cost?
 5. Does `max_parallel_requests` on the pilot need dividing by the gateway's
    worker count? Depends on `se-litellm`'s `num_workers`.

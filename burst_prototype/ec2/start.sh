@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts the GPU server: tries each of INSTANCE_TYPES in turn, cheapest
-# first, in every zone of every region in REGIONS until AWS has one free,
-# then follows the boot until vLLM is ready.
+# first, in every zone of every region in REGIONS, on demand and then as spot
+# (MARKETS), until AWS has one free. Then follows the boot until vLLM is ready.
+# Regions without the weights in S3 yet are skipped.
 # Only one server at a time. If CloudShell drops, the server keeps booting:
 # run ./status.sh or ./logs.sh to check on it. Nothing to resume.
 #   ./start.sh              launch and follow the boot
@@ -17,10 +18,16 @@ for r in $REGIONS; do
 done
 
 ID=""
+for MARKET in $MARKETS; do
+  market_opts=()
+  [ "$MARKET" = spot ] && market_opts=(--instance-market-options \
+    'MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}')
 for TYPE in $INSTANCE_TYPES; do
 for r in $REGIONS; do
   in_region "$r"
-  log "Trying ${TYPE} in ${R}"
+  log "Trying ${TYPE} (${MARKET}) in ${R}"
+  aws s3 ls "s3://${BUCKET}/${WEIGHTS_DIR}/config.json" >/dev/null 2>&1 \
+    || { echo "  no weights in s3://${BUCKET}/ yet; skipping ${R}"; continue; }
   ami="$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text 2>/dev/null)" \
     || { echo "  can't resolve the AMI (${AMI_PARAM}); skipping ${R}"; continue; }
   rootdev="$(aws ec2 describe-images --image-ids "$ami" --query 'Images[0].RootDeviceName' --output text)"
@@ -38,8 +45,8 @@ for r in $REGIONS; do
 
   for az in $(aws ec2 describe-instance-type-offerings --location-type availability-zone \
       --filters "Name=instance-type,Values=${TYPE}" --query 'InstanceTypeOfferings[].Location' --output text); do
-    printf '  %-12s %-12s ' "$az" "$TYPE"
-    if out="$(aws ec2 run-instances --instance-type "$TYPE" --image-id "$ami" \
+    printf '  %-12s %-12s %-9s ' "$az" "$TYPE" "$MARKET"
+    if out="$(aws ec2 run-instances --instance-type "$TYPE" --image-id "$ami" "${market_opts[@]}" \
         --placement "AvailabilityZone=${az}" --security-group-ids "$sg" \
         --iam-instance-profile "Name=${ROLE}" \
         --instance-initiated-shutdown-behavior terminate \
@@ -48,14 +55,15 @@ for r in $REGIONS; do
         --user-data "file://$T/ud.sh" \
         --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NAME}},{Key=Project,Value=${PREFIX}},{Key=Role,Value=gpu}]" \
         --query 'Instances[0].InstanceId' --output text 2>&1)"; then
-      ID="$out"; echo "GOT ONE: ${ID} (${TYPE})"; break 3
+      ID="$out"; echo "GOT ONE: ${ID} (${TYPE}, ${MARKET})"; break 4
     fi
-    echo "$out" | grep -o 'InsufficientInstanceCapacity\|VcpuLimitExceeded\|[A-Za-z]*Exception\|[A-Za-z.]*Error[A-Za-z]*' | head -1
-    case "$out" in *InsufficientInstanceCapacity*|*Unsupported*) ;; *) echo "$out" | tail -3 ;; esac
+    echo "$out" | grep -o 'An error occurred ([A-Za-z.]*)' | head -1 | sed 's/An error occurred (\(.*\))/\1/' | grep . || echo "$out" | head -1
+    case "$out" in *InsufficientInstanceCapacity*|*Unsupported*) ;; *) echo "$out" | tail -3 | sed "s/^/      /" ;; esac
   done
 done
 done
-[ -n "$ID" ] || { echo; echo "No zone had any of ${INSTANCE_TYPES} free. Nothing is running. Try again later."; exit 1; }
+done
+[ -n "$ID" ] || { echo; echo "No zone had any of ${INSTANCE_TYPES} free (${MARKETS}). Nothing is running. Try again later."; exit 1; }
 started=$(date +%s)
 
 log "Dead-man's switch"
