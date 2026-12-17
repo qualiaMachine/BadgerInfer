@@ -48,7 +48,10 @@ up)
   for _ in $(seq 1 40); do
     sleep 15
     out="$(on_instance "$id" "tail -1 /var/log/frontdoor-boot.log 2>/dev/null; systemctl is-active frontdoor" 30 2>/dev/null || true)"
-    case "$out" in *"front door running"*active*) echo "  running"; break ;; esac
+    case "$out" in
+      *"front door running"*active*) echo "  running"; break ;;
+      *"INSTALL FAILED"*) echo "  install failed:"; on_instance "$id" "tail -15 /var/log/frontdoor-boot.log" 30; exit 1 ;;
+    esac
   done
   echo
   echo "Gateway address: https://${fdip}/v1"

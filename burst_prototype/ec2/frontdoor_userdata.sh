@@ -3,12 +3,14 @@
 # as shell variables. Runs once, at first boot, as root.
 set -euo pipefail
 exec >>/var/log/frontdoor-boot.log 2>&1
+trap 'echo "$(date -u +%H:%M:%S) INSTALL FAILED (line $LINENO)"' ERR
 echo "$(date -u +%H:%M:%S) booted"
 
-# 1 GB of swap: package installs can run a small instance out of memory.
-if [ ! -f /swapfile ]; then
-  dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none && chmod 600 /swapfile \
-    && mkswap -q /swapfile && swapon /swapfile && echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+# 2 GB of swap: dnf alone gets killed for lack of memory on 1 GB.
+if ! swapon --show | grep -q /swapfile; then
+  [ -f /swapfile ] || { dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none; chmod 600 /swapfile; mkswap /swapfile >/dev/null; }
+  swapon /swapfile
+  grep -q /swapfile /etc/fstab || echo '/swapfile none swap defaults 0 0' >> /etc/fstab
 fi
 echo "$(date -u +%H:%M:%S) installing packages"
 
