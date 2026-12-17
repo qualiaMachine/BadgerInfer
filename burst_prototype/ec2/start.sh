@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Starts the GPU server: tries every zone of every region in REGIONS until
-# AWS has an INSTANCE_TYPE free, then follows the boot until vLLM is ready.
+# Starts the GPU server: tries each of INSTANCE_TYPES in turn, cheapest
+# first, in every zone of every region in REGIONS until AWS has one free,
+# then follows the boot until vLLM is ready.
 # Only one server at a time. If CloudShell drops, the server keeps booting:
 # run ./status.sh or ./logs.sh to check on it. Nothing to resume.
 #   ./start.sh              launch and follow the boot
@@ -16,9 +17,10 @@ for r in $REGIONS; do
 done
 
 ID=""
+for TYPE in $INSTANCE_TYPES; do
 for r in $REGIONS; do
   in_region "$r"
-  log "Trying ${INSTANCE_TYPE} in ${R}"
+  log "Trying ${TYPE} in ${R}"
   ami="$(aws ssm get-parameter --name "$AMI_PARAM" --query Parameter.Value --output text 2>/dev/null)" \
     || { echo "  can't resolve the AMI (${AMI_PARAM}); skipping ${R}"; continue; }
   rootdev="$(aws ec2 describe-images --image-ids "$ami" --query 'Images[0].RootDeviceName' --output text)"
@@ -35,9 +37,9 @@ for r in $REGIONS; do
   } > "$T/ud.sh"
 
   for az in $(aws ec2 describe-instance-type-offerings --location-type availability-zone \
-      --filters "Name=instance-type,Values=${INSTANCE_TYPE}" --query 'InstanceTypeOfferings[].Location' --output text); do
+      --filters "Name=instance-type,Values=${TYPE}" --query 'InstanceTypeOfferings[].Location' --output text); do
     printf '  %-12s ' "$az"
-    if out="$(aws ec2 run-instances --instance-type "$INSTANCE_TYPE" --image-id "$ami" \
+    if out="$(aws ec2 run-instances --instance-type "$TYPE" --image-id "$ami" \
         --placement "AvailabilityZone=${az}" --security-group-ids "$sg" \
         --iam-instance-profile "Name=${ROLE}" \
         --instance-initiated-shutdown-behavior terminate \
@@ -46,13 +48,14 @@ for r in $REGIONS; do
         --user-data "file://$T/ud.sh" \
         --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NAME}},{Key=Project,Value=${PREFIX}},{Key=Role,Value=gpu}]" \
         --query 'Instances[0].InstanceId' --output text 2>&1)"; then
-      ID="$out"; echo "GOT ONE: ${ID}"; break 2
+      ID="$out"; echo "GOT ONE: ${ID} (${TYPE})"; break 3
     fi
     echo "$out" | grep -o 'InsufficientInstanceCapacity\|VcpuLimitExceeded\|[A-Za-z]*Exception\|[A-Za-z.]*Error[A-Za-z]*' | head -1
     case "$out" in *InsufficientInstanceCapacity*|*Unsupported*) ;; *) echo "$out" | tail -3 ;; esac
   done
 done
-[ -n "$ID" ] || { echo; echo "No zone had a ${INSTANCE_TYPE} free. Nothing is running. Try again later."; exit 1; }
+done
+[ -n "$ID" ] || { echo; echo "No zone had any of ${INSTANCE_TYPES} free. Nothing is running. Try again later."; exit 1; }
 started=$(date +%s)
 
 log "Dead-man's switch"

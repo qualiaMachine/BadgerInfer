@@ -8,7 +8,7 @@ for r in $REGIONS; do
     --filters "Name=tag:Project,Values=${PREFIX}" "Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down" \
     --query 'Reservations[].Instances[].[Tags[?Key==`Role`].Value|[0],InstanceId,State.Name,InstanceType,Placement.AvailabilityZone,LaunchTime,PublicIpAddress]' \
     --output text)"
-  if [ -n "$out" ]; then echo "  servers (gpu bills \$3.36/h, frontdoor about \$0.004/h):"; echo "$out" | sed 's/^/    /'
+  if [ -n "$out" ]; then echo "  servers (gpu bills \$3.36-5.27/h by type, frontdoor about \$0.01/h):"; echo "$out" | sed 's/^/    /'
   else echo "  no servers"; fi
   printf '  AWS dead-man: '
   aws scheduler get-schedule --group-name "$SCHED_GROUP" --name ec2-deadman \

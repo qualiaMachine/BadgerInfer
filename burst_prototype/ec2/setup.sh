@@ -47,10 +47,11 @@ J
 ec2_role "$ROLE" "$T/gpu.json"
 
 log "Role ${FD_ROLE} (the front door: may launch the GPU server, nothing else)"
+types_json="$(printf '%s\n' $INSTANCE_TYPES | jq -R . | jq -cs .)"
 cat > "$T/fd.json" <<J
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":"ec2:RunInstances","Resource":"arn:aws:ec2:*:${ACCOUNT_ID}:instance/*",
-  "Condition":{"StringEquals":{"ec2:InstanceType":"${INSTANCE_TYPE}","aws:RequestTag/Project":"${PREFIX}","aws:RequestTag/Role":"gpu"}}},
+  "Condition":{"StringEquals":{"ec2:InstanceType":${types_json},"aws:RequestTag/Project":"${PREFIX}","aws:RequestTag/Role":"gpu"}}},
  {"Effect":"Allow","Action":"ec2:RunInstances","Resource":["arn:aws:ec2:*::image/*","arn:aws:ec2:*:${ACCOUNT_ID}:subnet/*",
   "arn:aws:ec2:*:${ACCOUNT_ID}:network-interface/*","arn:aws:ec2:*:${ACCOUNT_ID}:security-group/*","arn:aws:ec2:*:${ACCOUNT_ID}:volume/*"]},
  {"Effect":"Allow","Action":"ec2:CreateTags","Resource":"*","Condition":{"StringEquals":{"ec2:CreateAction":"RunInstances"}}},
@@ -136,7 +137,8 @@ for r in $REGIONS; do
   aws ecr describe-images --repository-name "$ECR_REPO" --image-ids "imageTag=${VLLM_TAG}" >/dev/null 2>&1 \
     && echo "  image: ok" || echo "  image: MISSING ${IMAGE} (run ../sagemaker/02_image.sh with REGION=${R})"
   q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --query Quota.Value --output text 2>/dev/null || echo '?')"
-  echo "  G/VT vCPU quota: ${q} (need 8 or more)"
+  need="$(aws ec2 describe-instance-types --instance-types $INSTANCE_TYPES --query 'max(InstanceTypes[].VCpuInfo.DefaultVCpus)' --output text 2>/dev/null || echo '?')"
+  echo "  G/VT vCPU quota: ${q} (need ${need} for the largest of ${INSTANCE_TYPES})"
 
   # API key: one key for all regions, so the gateway config never changes.
   if [ -z "$KEY" ]; then

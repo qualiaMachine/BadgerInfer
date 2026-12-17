@@ -62,8 +62,9 @@ gateway ──HTTPS 443──▶ front door (t4g.micro, always on, fixed IP) ─
 
 Costs:
 
-- GPU server: `g7e.2xlarge` is $3.36/h on demand in Ohio, so a full 4-hour
-  run is about $13.
+- GPU server: `g7e.2xlarge` is $3.36/h on demand, so a full 4-hour run is
+  about $13. When none is free it falls back to `g7e.4xlarge` ($4.00/h) and
+  `g7e.8xlarge` ($5.27/h): same GPU, more CPU and memory.
 - Always on: front door about $6/month, its fixed IP about $3.60/month,
   weights in S3 about $2/month per region.
 
