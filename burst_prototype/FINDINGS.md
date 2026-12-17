@@ -8,8 +8,9 @@ picking the project back up.
 (`qwen4-35b-a3b`: same weights, same vLLM version and args) from AWS, paying
 only while it runs. Bursting to a *different* model was ruled out.
 
-**Where it stands:** the [EC2 prototype](ec2/RUNBOOK.md) is built but not
-yet run end to end. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
+**Where it stands:** the [EC2 prototype](ec2/RUNBOOK.md) works end to end
+(Dec 17): a g7e in Ohio, `READY` 7 min after launch, about 150 tokens/s for
+one request, the same as the pilot. Not yet wired into the gateway. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
 as far as AWS lets it, but AWS never gave it a GPU big enough for this
 model.
 
@@ -30,7 +31,7 @@ model.
 | Option | Same model? | Status | Main problem |
 |---|---|---|---|
 | SageMaker scale-to-zero | ✅ | Built, can't get GPUs | No capacity for any big-enough GPU; 60 s request limit; hourly credentials |
-| **EC2 server, launched on demand** | ✅ | **Built, next to test** | g7e scarce (1 of 14 zones); gateway can't wake it |
+| **EC2 server, launched on demand** | ✅ | **Works (Dec 17)** | g7e scarce (1 of 14 zones); gateway can't wake it |
 | EC2/SageMaker reserved capacity | ✅ | Not tried | Pay for the whole reservation, used or not |
 | Bedrock Custom Model Import | ❌ | Ruled out | No Qwen4 architecture, no quantized weights, max 128K context |
 | Bedrock's own hosted models | ❌ | Ruled out | Different models (Qwen3, GPT-OSS) |
@@ -65,7 +66,11 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
 - ✅ The pilot's exact GPU and args. No request time limit.
 - ✅ The gateway calls it like any other model (`openai/`, vLLM API key).
   No AWS credentials on the gateway.
-- ✅ Expected cold start 5–10 min (to be measured), about $6/month asleep.
+- ✅ Cold start 7 min, measured Dec 17: boot 0.5 min, 44 GB of weights
+  from S3 in 1.2 min (image pull alongside, 2 min), vLLM load and warm-up
+  4 min. About $6/month asleep.
+- ✅ Speed matches the pilot: 135 tokens/s on a short answer, 154 tokens/s
+  over a 16,000-token answer (one request at a time).
 - ❌ Still scarce: 1 of 14 zone attempts got a g7e. `start.sh` tries every
   zone, but on a bad day none may have one.
 - ❌ The gateway can't wake it. Start by hand or on a schedule; automatic
@@ -110,6 +115,7 @@ seconds on EC2.
 | Dec 17 | EC2 | burst | us-east-2, us-west-2 | g6e.12xlarge, every zone (7) | ❌ |
 | Dec 17 | EC2 | burst | us-west-2 | g7e.2xlarge, every zone (4) | ❌ |
 | Dec 17 | EC2 | burst | us-east-2 | g7e.2xlarge, every zone (3) | ✅ **us-east-2c**, ❌ 2a, 2b |
+| Dec 17 15:38 | EC2 (`start.sh`) | burst | us-east-2 | g7e.2xlarge | ✅ us-east-2c first try, `READY` in 7 min |
 
 What this showed:
 
@@ -161,7 +167,7 @@ cents).
 
 ## Open questions
 
-1. EC2 cold start time and tokens/s on g7e (run the EC2 prototype).
+1. ~~EC2 cold start time and tokens/s on g7e.~~ 7 min; ~150 tokens/s per request (Dec 17).
 2. How the gateway link is secured (TLS) and how the server gets woken.
 3. Is a g7e there on the days we actually need it? Repeat the EC2 zone check
    at busy times before relying on it.

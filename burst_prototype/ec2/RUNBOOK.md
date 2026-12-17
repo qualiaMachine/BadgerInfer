@@ -97,6 +97,7 @@ switch, attaches the fixed IP, then follows the boot:
 
 If no zone has a GPU, nothing is running; try again later. Note the time
 from launch to `READY`: that's how long overflow would wait for a cold start.
+First run (Dec 17) took 7 min; vLLM loading and warming up is 4 of that.
 
 CloudShell dropping doesn't matter here: the server keeps booting on its
 own. Check on it with `./status.sh` or `./logs.sh`.
@@ -118,7 +119,8 @@ Short answer, `finish: stop`. Then speed:
 ```
 
 Each prints output tokens/s; `stream` also prints time to the first token.
-Compare with the pilot (about 160 tokens/s for a single request). There's no
+Compare with the pilot (about 160 tokens/s for a single request). First run
+(Dec 17): 135 tokens/s short, 154 tokens/s long. There's no
 60-second limit here, unlike SageMaker.
 
 If something's wrong: `./logs.sh` (boot log, last vLLM lines, GPU memory),
