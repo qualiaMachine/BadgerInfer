@@ -136,6 +136,7 @@ seconds on EC2.
 | Dec 17 19:27 | EC2 (front door, by hand) | burst | us-east-2, us-west-2 | g7e.2xlarge, 4xlarge, 8xlarge | ❌ all 21 type × zone attempts `InsufficientInstanceCapacity`, 114 s |
 | Dec 17 20:01 | EC2 (front door, by hand) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge; on-demand then spot | ❌ Ohio and Oregon on-demand `InsufficientInstanceCapacity` again; Virginia `VcpuLimitExceeded` and spot `MaxSpotInstanceCountExceeded` (quotas still 0, increases pending) |
 | Dec 17 21:46 | EC2 (front door wake, from the gateway test) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge | ✅ **got a g7e.8xlarge on demand in us-west-2d.** But us-west-2d's subnet gave it no public IP, so the front door couldn't reach it and it couldn't download anything; stopped by hand. Fixed: `start.sh` now always asks for a public IP |
+| Dec 17 21:55 | EC2 (front door, by hand, to test the public-IP fix) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge; on-demand then spot | ❌ all 60 zone/size/market tries failed: on-demand `InsufficientInstanceCapacity` in Ohio and Oregon, Virginia and spot still blocked by quota. A full pass took 341 s. The public-IP fix is still untested on a real launch |
 
 What this showed:
 
