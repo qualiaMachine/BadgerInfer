@@ -356,7 +356,7 @@ wrong team name, remove both halves first — the script skips anyone
 whose alias already exists:
 
 ```powershell
-python scripts\provision_gateway_keys.py --list                          # every alias on the gateway
+python scripts\provision_gateway_keys.py --list                          # every key, its team and what the team can call
 python scripts\provision_gateway_keys.py --revoke wams_bbadger osky_x   # dry run
 python scripts\provision_gateway_keys.py --revoke wams_bbadger osky_x --apply
 .\revoke_in_1password.ps1                                              # removes the 1Password items

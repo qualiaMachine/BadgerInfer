@@ -836,10 +836,16 @@ def main():
             return 1 if failed else 0
 
         if args.list:
+            teams = {t["id"]: t for t in list_teams_full(args.gateway, master_key)}
             width = max((len(k["alias"]) for k in keys), default=5)
-            print(f"{'alias':<{width}}  team_id")
+            twidth = max((len(t["alias"]) for t in teams.values()), default=4)
+            print(f"{'alias':<{width}}  {'team':<{twidth}}  user_id  [team's models]")
             for k in sorted(keys, key=lambda k: k["alias"]):
-                print(f"{k['alias'] or '(no alias)':<{width}}  {k['team_id']}")
+                t = teams.get(k["team_id"])
+                tname = t["alias"] if t else (k["team_id"] or "(no team)")
+                tmodels = (t["models"] or ["every model"]) if t else []
+                print(f"{k['alias'] or '(no alias)':<{width}}  {tname:<{twidth}}  "
+                      f"{k['user_id'] or '-'}  {tmodels}")
             print(f"\n{len(keys)} key(s)")
             return 0
 
