@@ -177,7 +177,7 @@ python scripts\provision_gateway_keys.py --check-models test
 python scripts\provision_gateway_keys.py --check-models test --try qwen4-35b-a3b qwen4-35b-a3b-burst-test
 ```
 
-A model the team may not call comes back `refused` with a `401`.
+A model the team may not call comes back `refused` with a `403`.
 
 The image model, when enabled, should be tagged `general` too: image
 generation is acceptable under the [usage policy](usage-policy.md) for a
