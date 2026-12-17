@@ -81,9 +81,10 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
   over a 16,000-token answer (one request at a time).
 - ❌ Still scarce: 1 of 14 zone attempts got a g7e. `start.sh` tries every
   zone, but on a bad day none may have one.
-- ❌ Overflow during the 7 min cold start gets fast errors (today it would
-  queue on the pilot). Anything reaching the front door counts as demand;
-  it doesn't check pilot load itself.
+- ❌ Overflow during the 7 min cold start isn't helped: it goes back to the
+  pilot's queue (an `order: 3` copy of the pilot), as today. Anything
+  reaching the front door counts as demand; it doesn't check pilot load
+  itself.
 - ❌ We own the servers: front door, certificate, firewall, image updates.
 
 ### Reserved capacity

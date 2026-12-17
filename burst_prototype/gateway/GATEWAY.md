@@ -28,6 +28,12 @@ The AWS server goes into the gateway config as a **second deployment of
       ssl_verify: <path to burst-frontdoor-cert.pem>
       tpm: 25000
       order: 2
+  - model_name: qwen4-35b-a3b        # the pilot again, uncapped: whatever AWS can't take waits here, as today
+    litellm_params:
+      model: <same as the first block>
+      api_base: <same as the first block>
+      api_key: <same as the first block>
+      order: 3
 ```
 
 - **Nobody can call AWS directly.** It has no name of its own: users ask for
@@ -40,6 +46,10 @@ The AWS server goes into the gateway config as a **second deployment of
   already has `max_parallel_requests` requests in flight, the router turns
   the next one down at once and tries `order: 2`, AWS. Nothing else sends a
   request to AWS.
+- **If AWS can't take it, the request goes back to the pilot.** `order: 3`
+  is the pilot again with no cap. If AWS is asleep, booting or has no GPU,
+  the request waits in the pilot's queue, as it does today. Users get
+  slower answers during a spike, never an error caused by bursting.
 - **Fairness stays where it is now: the per-key limiter.** It decides
   *whether* a key's request runs, against the model's capacity. The router
   then decides *where* it runs. Light users are never held back for heavy
@@ -47,7 +57,8 @@ The AWS server goes into the gateway config as a **second deployment of
   minute ([rate-limits.md](../../docs/rate-limits.md)). It's the same model
   either way, so it doesn't matter to anyone which server answers.
 - **Capacity is the sum of the deployments' `tpm`.** Confirmed in LiteLLM:
-  50,000 + 25,000 = 75,000. AWS is counted at half its real speed on
+  50,000 + 25,000 = 75,000. The `order: 3` block has no `tpm`, so it adds
+  nothing. AWS is counted at half its real speed on
   purpose. The config can't change while it runs, so this number has to
   work whether AWS is up or asleep:
   - **AWS asleep:** the limiter treats the model as busy at about
@@ -60,15 +71,16 @@ The AWS server goes into the gateway config as a **second deployment of
   Counting AWS at full speed (100,000) would mean fair shares wait until
   about 66,000 while AWS is asleep. The pilot can't do that, so heavy users
   would crowd out light ones until AWS is up.
-- **While AWS is asleep or booting**, overflow fails fast:
+- **While AWS is asleep or booting**, overflow goes back to the pilot:
   - The front door answers `503` "burst server is starting" in well under a
-    second.
-  - The router then rests that deployment for about a minute, during which
-    overflow gets `429` "No deployments available… try again in 60
-    seconds".
-  - The overflow requests also wake AWS, ready about 7 minutes later.
+    second, and the router moves the request on to `order: 3`.
+  - The router then skips AWS for about a minute (cooldown), sending
+    overflow straight to `order: 3`.
+  - Those first overflow requests also wake AWS, which is ready about 7
+    minutes later. From then on, overflow goes to AWS.
 
-  Today those requests would wait in the pilot's queue instead.
+  Tested locally: 3 rounds of 4 requests at once while AWS woke, all
+  answered by the pilot; then 3 of 4 per round on AWS, with no errors.
 - **`max_parallel_requests` is counted per proxy worker.** The pilot runs 8
   requests at once (`--max-num-seqs 8`). 16 lets 8 more wait briefly on the
   pilot before AWS takes the rest. If the gateway runs more than one
@@ -165,7 +177,13 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
       # The front door's own certificate (./frontdoor.sh cert); trusted for this model only.
       ssl_verify: <where config/ is mounted in the container>/burst-frontdoor-cert.pem
       order: 2
-```
+  # The pilot again, uncapped: overflow AWS can't take waits here.
+  - model_name: zz-burst-test
+    litellm_params:
+      model: <same as the qwen4-35b-a3b block>
+      api_base: <same as the qwen4-35b-a3b block>
+      api_key: <same as the qwen4-35b-a3b block>
+      order: 3
 
 For `ssl_verify`, use the path the container sees: find where `config/` is
 mounted in the deploy job or compose file. Merge, and wait for the pipeline.
@@ -206,10 +224,9 @@ python burst_prototype/gateway/burst_test.py --aws-ip <front door IP> --rounds 2
 
 Expected:
 
-1. The first rounds: 1 `pilot`, the rest fail fast. The front door answers
-   `503` "burst server is starting", then the router answers `429` "No
-   deployments available" for about a minute.
-2. About 8 minutes in: the rest start coming back `AWS`.
+1. The first rounds: all `pilot`, all `200`. The overflow went to AWS,
+   found it asleep, came back to the pilot and woke AWS on the way.
+2. About 8 minutes in: all but one start coming back `AWS`.
 
 Then:
 
@@ -229,14 +246,14 @@ In `config/litellm_config.yaml`:
 
 1. To the existing `qwen4-35b-a3b` block, add `order: 1` and
    `max_parallel_requests: 16` (divided by the number of proxy workers).
-2. Add the second `qwen4-35b-a3b` block from
-   [How it works](#how-it-works), with `tpm: 25000` and `order: 2`.
+2. Add the `order: 2` (AWS) and `order: 3` (pilot again) blocks from
+   [How it works](#how-it-works).
 
 Keys don't change and users don't change anything.
 
-To turn bursting off: delete the second block, or `./frontdoor.sh down`.
-The second means the pilot's overflow gets errors instead of waiting in
-its queue, so prefer the first.
+To turn bursting off, delete the `order: 2` block. Don't take the front
+door down while the config still points at it: requests to an address with
+nothing behind it hang until they time out before moving on to `order: 3`.
 
 ## Watching it
 
@@ -249,8 +266,9 @@ its queue, so prefer the first.
   - Each request's spend-log row records the deployment that answered it.
   - Its `api_base` is the front door's IP for AWS, the pilot's URL
     otherwise.
-  - Requests refused with `429`/`503` show as failures on the
-    **Logs** page.
+  - Requests AWS turned away that went back to the pilot show the
+    pilot's `api_base`. The front door's `refused` count says how many
+    there were.
 - **The cost in AWS terms:** **AWS Billing > Cost Explorer**, filtered to
   EC2 and the `Project` tag `badgerinfer-burst` once that tag is enabled
   for cost allocation (**Billing > Cost allocation tags**).
@@ -261,8 +279,8 @@ its queue, so prefer the first.
   front door counts as overflow, because only the router can send it there.
   Checking pilot load before launching would also catch a misconfiguration
   that sends normal traffic to AWS.
-- **Better signal than a 1-minute rest** while AWS boots, so the router
-  retries AWS sooner once it's ready.
+- **A shorter cooldown** after AWS says "starting", so overflow reaches it
+  sooner once it's ready (up to about a minute late now).
 - **A campus DNS name and a public certificate** instead of a pinned one,
   if the front door's IP ever has to change.
 

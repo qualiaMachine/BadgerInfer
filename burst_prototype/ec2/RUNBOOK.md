@@ -159,8 +159,9 @@ its own.
 ```
 
 Or walk away: it terminates itself after 20 idle minutes. `stop.sh` leaves
-the front door running; `./frontdoor.sh down` stops that too, and then the
-gateway's overflow gets connection errors instead of fast 503s.
+the front door running. `./frontdoor.sh down` stops that too; only do that
+once the gateway config no longer points at it, or overflow hangs until it
+times out.
 
 ## Step 6 — Gateway
 
