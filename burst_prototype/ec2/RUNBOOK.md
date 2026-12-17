@@ -223,6 +223,29 @@ Counts for the last 30 days, then a timeline:
 How much overflow the pilot absorbed before AWS took any is in the
 gateway's logs: see [GATEWAY.md](../gateway/GATEWAY.md#watching-it).
 
+A request with the wrong API key gets a `401` and is not logged as an
+event. If the gateway sends overflow but `events` shows no refusals, check
+the `BURST_VLLM_API_KEY` variable in `se-litellm` first.
+
+## Rotating the API key
+
+If the key leaks (pasted somewhere, printed in a shared terminal), make a
+new one. The front door only accepts the gateway's IP, so a leaked key
+alone doesn't let anyone in, but rotate anyway:
+
+```bash
+for r in $(grep '^REGIONS=' ec2.env | cut -d'"' -f2); do aws ssm delete-parameter --region $r --name /badgerinfer-burst/vllm-api-key; done; ./setup.sh && ./frontdoor.sh update
+```
+
+`setup.sh` generates a new key and stores it in every region;
+`frontdoor.sh update` restarts the front door so it loads it. A GPU
+server that is running keeps the old key until it stops (`./stop.sh`).
+Then update `BURST_VLLM_API_KEY` in `se-litellm` (**Settings > CI/CD >
+Variables**) and re-run the `deploy:vm` job. Do the two close together:
+until both match, overflow gets `401` from the front door, and whether
+LiteLLM then falls back to the pilot or returns the error hasn't been
+tested.
+
 ## Files
 
 | File | When | What it does |

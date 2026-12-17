@@ -70,6 +70,12 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
   `qwen4-35b-a3b` (`order: 2`), so users can't call it by name. Overflow
   only, with fairness left to the existing per-key limiter. No AWS
   credentials on the gateway. Details: [gateway/GATEWAY.md](gateway/GATEWAY.md).
+- ✅ Gateway to front door works end to end, tested Dec 17 with a hidden
+  test model (`qwen4-35b-a3b-burst-test`, access group `burst-test`):
+  4 requests at once all answered `200` by the pilot within 0.5 s, the
+  overflow reached the front door over the pinned certificate with the
+  right key, was refused as "asleep", and woke the GPU server. Not yet
+  tested: answers actually served by AWS through the gateway (no GPU free).
 - ✅ Wakes on demand: an always-on front door (t4g.micro, ~$10/month with its
   IP) answers 503 at once while the GPU server sleeps, and launches it
   after 3 overflow requests in 2 minutes. Every wake, failed launch, cold
