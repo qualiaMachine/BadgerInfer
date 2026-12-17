@@ -4,6 +4,8 @@
 #   ./frontdoor.sh update   load new scripts from S3 (after ./setup.sh) and restart
 #   ./frontdoor.sh check    what it sees: GPU server, ready, launching
 #   ./frontdoor.sh wake     ask it to launch the GPU server now
+#   ./frontdoor.sh selftest one chat request through the front door, from itself
+#                           (asleep: a 503 that counts as demand; 3 in 2 min wake it)
 #   ./frontdoor.sh events   summary: wakes, GPU found or not, cold starts, GPU hours, requests
 #   ./frontdoor.sh logs     its log and the last launch attempts
 #   ./frontdoor.sh cert     its TLS certificate (public), for the gateway to pin
@@ -64,6 +66,24 @@ update)
 check) local_call /frontdoor/status ;;
 cert)  aws ssm get-parameter --name "$FD_CERT_PARAM" --query Parameter.Value --output text ;;
 wake)  local_call /frontdoor/wake ;;
+selftest)
+  # The same path the gateway takes, minus the campus network: key check,
+  # forward to the GPU server or 503, demand counting.
+  on_fd "K=\$(aws ssm get-parameter --region ${R} --name ${KEY_PARAM} --with-decryption --query Parameter.Value --output text) python3 - <<'X'
+import json, os, ssl, time, urllib.request, urllib.error
+body = {'model': '${SERVED_NAME}', 'max_tokens': 2000,
+        'messages': [{'role': 'user', 'content': 'Say hello in five words.'}]}
+req = urllib.request.Request('https://localhost/v1/chat/completions', json.dumps(body).encode(),
+                             {'Authorization': 'Bearer ' + os.environ['K'], 'Content-Type': 'application/json'})
+t0 = time.time()
+try:
+    r = json.load(urllib.request.urlopen(req, timeout=300, context=ssl._create_unverified_context()))
+    print('200 in %.1f s, answered by AWS: %s' % (time.time() - t0, (r['choices'][0]['message'].get('content') or '').strip()[:200]))
+except urllib.error.HTTPError as e:
+    print('%d in %.2f s: %s' % (e.code, time.time() - t0, e.read().decode()[:200]))
+except urllib.error.URLError as e:
+    print('front door not answering:', e.reason)
+X" 330 ;;
 events) on_fd "python3 /opt/burst/ec2/frontdoor_events.py /var/lib/frontdoor/events.jsonl --days ${2:-30}" ;;
 logs)  on_fd "tail -5 /var/log/frontdoor-boot.log; echo; journalctl -u frontdoor -n ${2:-60} --no-pager -o cat" ;;
 down)

@@ -131,6 +131,19 @@ server is asleep. That's the normal resting state.
 
 ## Step 4 — Wake the GPU server and test it
 
+Through the front door, the way the gateway will call it (minus the campus
+network). While asleep, each `selftest` gets an instant 503 and counts as
+demand; the third within 2 minutes launches the GPU server:
+
+```bash
+./frontdoor.sh selftest && ./frontdoor.sh selftest && ./frontdoor.sh selftest && ./frontdoor.sh check
+```
+
+`check` should show `"launching": true`, then a `gpu`. About 8 minutes
+later, `./frontdoor.sh selftest` should answer `200 ... answered by AWS`.
+
+Or launch it directly:
+
 ```bash
 ./frontdoor.sh wake && sleep 480 && ./frontdoor.sh check
 ```
@@ -195,7 +208,7 @@ gateway's logs: see [GATEWAY.md](../gateway/GATEWAY.md#watching-it).
 |------|------|--------------|
 | `ec2.env` | edit as needed | Regions, instance types, vLLM args, safety timers, wake settings |
 | `setup.sh` | once, and after changes | Roles, security groups, fixed IP, certificate, API key; checks prerequisites; uploads scripts |
-| `frontdoor.sh` | as needed | Front door: `up`, `update`, `check`, `wake`, `events`, `logs`, `cert`, `down` |
+| `frontdoor.sh` | as needed | Front door: `up`, `update`, `check`, `wake`, `selftest`, `events`, `logs`, `cert`, `down` |
 | `frontdoor.py` | (runs on the front door) | Checks the key, forwards or answers 503, launches the GPU server, logs events |
 | `frontdoor_events.py` | (runs on the front door) | Summary for `frontdoor.sh events` |
 | `frontdoor_userdata.sh` | (runs on the front door) | Installs and starts `frontdoor.py` |
