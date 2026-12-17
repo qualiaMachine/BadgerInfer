@@ -128,4 +128,4 @@ All apps use the same approach:
 |--------|---------|
 | `hardware_metrics.py` | GPU/energy profiling — VRAM, power draw, energy per request |
 | `provision_shared_models.py` | Download HuggingFace models to the shared PVC; `vram` subcommand estimates serving VRAM (weights + KV-cache/`--max-model-len` guidance) before you commit GPU quota |
-| `provision_gateway_keys.py` | Admin-only: create LiteLLM gateway teams and per-user keys from a roster CSV, filing each key in 1Password and emitting recipient-locked share links. `--set-limits` updates per-model rate limits on existing keys. See [Handing Out BadgerInfer Access](admin-gateway-access.md) and [Gateway Rate Limits](rate-limits.md) |
+| `provision_gateway_keys.py` | Admin-only: create LiteLLM gateway teams and per-user keys from a roster CSV, filing each key in 1Password and emitting recipient-locked share links. `--set-limits` updates per-model rate limits on existing keys; `--set-models` sets which models (access groups) existing teams can call. See [Handing Out BadgerInfer Access](admin-gateway-access.md) and [Gateway Rate Limits](rate-limits.md) |

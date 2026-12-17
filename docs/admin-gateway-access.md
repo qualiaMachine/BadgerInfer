@@ -98,8 +98,8 @@ around it). Neither applies at pilot scale.
 
 **Attribution is independent of model scoping.** Every request is
 recorded against its key, user, team, *and* model regardless of what a
-key is permitted to call — so granting everyone the whole catalog (as
-below) costs nothing in tracking. The layers do different jobs:
+key is permitted to call — so limiting which models a team sees
+(below) changes nothing in tracking. The layers do different jobs:
 
 | Layer | Answers | Where |
 |-------|---------|-------|
@@ -107,7 +107,7 @@ below) costs nothing in tracking. The layers do different jobs:
 | **Team** | Which group — hackathon team, lab, department, course — and its budget and rate limits | Dashboard |
 | Internal User | Which person, across all their keys | Dashboard |
 | Key | Which credential, with its own alias and limits | Dashboard |
-| Access group | Which models a key may call — **not used here** | GitLab |
+| Access group | Which models a team's keys may call | GitLab (config) + team's model list |
 
 ## Where each step happens
 
@@ -123,27 +123,55 @@ database-managed. **Cohort setup is entirely the second kind** — no MR,
 no pipeline, nothing that can be blocked by campus git being flaky on
 the morning of an event.
 
-## Model scoping — not used
+## Model scoping — access groups
 
-Everyone with a key gets the whole catalog. Keys are created without a
-model restriction, so there are **no access groups to define and no
-GitLab MR in this runbook** — the setup below is one script run.
+Each team has a list of the models its keys may call. The list names
+**access groups**, not models. A group is a label on models in
+`config/litellm_config.yaml` in `se-litellm`:
 
-Two consequences to keep in mind:
+```yaml
+    model_info:
+      access_groups: ["general"]
+```
 
-- **A model added to the catalog is immediately available to every
-  existing key.** Fine while the catalog is a handful of models we own;
-  revisit if BYO-M endpoints start registering, or if a model arrives
-  that shouldn't be a default (a second image model, anything with
-  licensing constraints).
-- **That includes the image model**, so every key holder can generate
-  images. Acceptable under the [usage policy](usage-policy.md) for a
-  campus pilot; see the content note in
-  [`image_app/README.md`](../image_app/README.md).
+- **Every model everyone should see** carries `general`. Teams get
+  `["general"]` (the `TEAM_MODELS` list in
+  `scripts/provision_gateway_keys.py`), so a new model tagged `general`
+  reaches every key with no key or team changes.
+- **A model only some teams should call** (a test model, a licensed one)
+  gets a different group, e.g. `burst-test`. Only teams whose list names
+  that group can call it or see it in `/v1/models`.
+- **An empty list means every model**, including the restricted ones.
+  New teams get `TEAM_MODELS` when the script creates them. Teams made
+  before that, or by hand in the dashboard, have an empty list until
+  `--set-models` fixes them.
+- **A group missing from the config matches no model.** A team limited to
+  it gets a `401` on every call. Add the group to the config first, merge,
+  then set it on teams.
 
-If that changes, scoping is one `access_groups:` line per model in
-`config/litellm_config.yaml` (a GitLab MR), referenced by name when
-minting keys.
+Bring existing teams, and any key with no team, in line with
+`TEAM_MODELS`:
+
+```powershell
+python scripts\provision_gateway_keys.py --set-models            # dry run
+python scripts\provision_gateway_keys.py --set-models --apply
+```
+
+It only changes teams that can call every model. A list someone set on
+purpose stays unless you add `--overwrite`. To give one team an extra
+group:
+
+```powershell
+python scripts\provision_gateway_keys.py --set-models burst-test --models general burst-test --overwrite --apply
+```
+
+The first argument is a glob on team names, like `--set-limits`. Key
+values don't change, so nobody needs a new key.
+
+The image model, when enabled, should be tagged `general` too: image
+generation is acceptable under the [usage policy](usage-policy.md) for a
+campus pilot; see the content note in
+[`image_app/README.md`](../image_app/README.md).
 
 ## Step 0 — Get NetIDs added to the firewall
 
@@ -554,7 +582,9 @@ The order that worked for `inkling-2-mini` in December 2026:
    repo, all three of these go in one change:
    - a model block in `config/litellm_config.yaml`, copied from an
      existing one, with `model: openai/<served-model-name>` matching
-     the workload's `--served-model-name` exactly;
+     the workload's `--served-model-name` exactly, and
+     `access_groups: ["general"]` in its `model_info` (without it, no
+     team can call it; see [Model scoping](#model-scoping--access-groups));
    - a CI/CD variable `RUNAI_<NAME>_API_BASE`, marked **Protected**,
      holding the workload URL ending in `/v1`;
    - a matching line in the `.env` heredoc of the `deploy:vm` job in

@@ -171,7 +171,19 @@ Then add a matching `BURST_VLLM_API_KEY=${BURST_VLLM_API_KEY}` line to the
 
 ## Step 3 — One-user test
 
-A separate test model, so real `qwen4-35b-a3b` traffic isn't touched. The
+**First, hide test models from everyone else.** Until teams have a model
+list, every key can call every model, including this test one. Steps in
+[Model scoping](../../docs/admin-gateway-access.md#model-scoping--access-groups):
+
+1. In `se-litellm`, add `access_groups: ["general"]` to the `model_info`
+   of every existing model. Merge. Nothing changes for users yet.
+2. `python scripts\provision_gateway_keys.py --set-models`, check the dry
+   run, then add `--apply`. Every team is now limited to `general`.
+3. Give your own team the test group too (if others share your team, make
+   yourself a one-person team first):
+   `python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply`
+
+Then the test model itself, so real `qwen4-35b-a3b` traffic isn't touched. The
 pilot half is capped at one request at a time, so a second request at once
 spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
 
@@ -185,6 +197,8 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
       api_key: <same as the qwen4-35b-a3b block>
       order: 1
       max_parallel_requests: 1
+    model_info:
+      access_groups: ["burst-test"]   # only teams given this group can call it
   # AWS, through the burst front door (burst_prototype/ec2 in BadgerInfer).
   - model_name: zz-burst-test
     litellm_params:
@@ -194,6 +208,8 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
       # The front door's own certificate (./frontdoor.sh cert); trusted for this model only.
       ssl_verify: <where config/ is mounted in the container>/burst-frontdoor-cert.pem
       order: 2
+    model_info:
+      access_groups: ["burst-test"]
   # The pilot again, uncapped: overflow AWS can't take waits here.
   - model_name: zz-burst-test
     litellm_params:
@@ -201,13 +217,15 @@ spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
       api_base: <same as the qwen4-35b-a3b block>
       api_key: <same as the qwen4-35b-a3b block>
       order: 3
+    model_info:
+      access_groups: ["burst-test"]
 ```
 
 For `ssl_verify`, use the path the container sees: find where `config/` is
 mounted in the deploy job or compose file. Merge, and wait for the pipeline.
 
-`zz-burst-test` can be called by any key while it exists. That's why it's
-removed after the test.
+Only teams with the `burst-test` group can call `zz-burst-test` or see it
+in `/v1/models`.
 
 **Test with AWS awake.** In CloudShell:
 
@@ -254,7 +272,8 @@ Then:
 
 That shows the wake, the zones tried, the cold start and the requests.
 
-**Clean up:** remove the `zz-burst-test` blocks from the config. Leave
+**Clean up:** remove the `zz-burst-test` blocks from the config, and
+`burst-test` from your team's list. Leave
 `BURST_VLLM_API_KEY` and the certificate for production. The GPU server
 shuts itself down after 20 idle minutes, or `./stop.sh`.
 

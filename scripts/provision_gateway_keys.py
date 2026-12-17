@@ -50,6 +50,12 @@ KEY_MODEL_TPM_LIMIT below and run:
     python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark'
     python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply
 
+To limit which models teams can call (new teams get TEAM_MODELS at
+creation; this brings existing teams, and keys with no team, in line):
+
+    python scripts/provision_gateway_keys.py --set-models
+    python scripts/provision_gateway_keys.py --set-models --apply
+
 Requires: python 3.9+. No pip installs.
 """
 
@@ -78,6 +84,16 @@ DEFAULT_MASTER_KEY_REF = "op://BadgerBrain/LITELLM_MASTER_KEY/credential"
 KEY_MODEL_TPM_LIMIT = {
     "qwen4-35b-a3b": 12500,   # a quarter of the model's tpm (50000)
 }
+
+# What every team may call. These are LiteLLM access groups: names given to
+# models with `model_info: access_groups: [...]` in se-litellm's
+# config/litellm_config.yaml. Every model everyone should see gets
+# "general" there; a model left out of it (a test or burst model) can only
+# be called by a team whose list names its group. An empty list means every
+# model, which is why teams get this list instead of nothing. A group that
+# isn't in the config matches no model, so keys in that team get a 401 on
+# every call: add the group to the config first, then set it here.
+TEAM_MODELS = ["general"]
 
 EXAMPLE_CSV = """\
 netid,team,email,rpm_limit,duration
@@ -369,8 +385,19 @@ def list_teams(gateway, master_key):
     return out
 
 
+def list_teams_full(gateway, master_key):
+    """Every team as {alias, id, models}."""
+    raw = api(gateway, master_key, "/team/list")
+    teams = raw.get("teams", raw) if isinstance(raw, dict) else raw
+    if not isinstance(teams, list):
+        raise Fatal(f"Unexpected /team/list response: {str(raw)[:300]}")
+    return [{"alias": t.get("team_alias") or t["team_id"], "id": t["team_id"],
+             "models": list(t.get("models") or [])} for t in teams]
+
+
 def create_team(gateway, master_key, alias):
-    r = api(gateway, master_key, "/team/new", {"team_alias": alias})
+    r = api(gateway, master_key, "/team/new",
+            {"team_alias": alias, "models": list(TEAM_MODELS)})
     team_id = r.get("team_id")
     if not team_id:
         raise Fatal(f"/team/new returned no team_id: {str(r)[:300]}")
@@ -412,6 +439,7 @@ def list_keys(gateway, master_key):
                     "token": k.get("token") or "",
                     "team_id": k.get("team_id") or "",
                     "user_id": k.get("user_id") or "",
+                    "models": list(k.get("models") or []),
                     "model_tpm_limit": dict(meta.get("model_tpm_limit") or {}),
                 })
         total_pages = raw.get("total_pages") if isinstance(raw, dict) else None
@@ -476,9 +504,7 @@ def generate_key(gateway, master_key, netid, team_id, rpm, duration, team):
         payload["duration"] = duration
     if KEY_MODEL_TPM_LIMIT:
         payload["model_tpm_limit"] = dict(KEY_MODEL_TPM_LIMIT)
-    # No "models" field: keys inherit the team's access, which is the whole
-    # catalogue. Naming an access group that isn't in litellm_config.yaml
-    # produces a key that is rejected on every call.
+    # No "models" field: keys inherit the team's access (TEAM_MODELS).
     r = api(gateway, master_key, "/key/generate", payload)
     key = r.get("key")
     if not key:
@@ -571,7 +597,19 @@ def main():
                         "Dry run unless --apply.")
     p.add_argument("--overwrite", action="store_true",
                    help="with --set-limits, replace a key's existing limit "
-                        "for a model with the one in KEY_MODEL_TPM_LIMIT")
+                        "for a model with the one in KEY_MODEL_TPM_LIMIT; "
+                        "with --set-models, replace a team's existing list")
+    p.add_argument("--set-models", nargs="*", metavar="PATTERN",
+                   help="give existing teams the model list in TEAM_MODELS "
+                        "(or --models). Optional glob patterns pick teams by "
+                        "name; '!PATTERN' leaves teams out. Default is every "
+                        "team. Only changes teams that can call every model "
+                        "(empty list); add --overwrite to also replace a "
+                        "list someone set. Keys with no team get the same "
+                        "list on the key. Dry run unless --apply.")
+    p.add_argument("--models", nargs="+", metavar="NAME",
+                   help="with --set-models, use this list instead of "
+                        "TEAM_MODELS, e.g. --models general burst-test")
     p.add_argument("--revoke", nargs="+", metavar="ALIAS",
                    help="delete these keys from the gateway and emit a "
                         "script that removes their 1Password items. Dry run "
@@ -637,6 +675,70 @@ def main():
             p.error("--revoke-roster needs the roster CSV")
         args.revoke = [item_title(r["team"].strip(), r["netid"].strip())
                        for r in filter_teams(read_roster(args.roster))]
+
+    if args.set_models is not None:
+        master_key = os.environ.get("LITELLM_MASTER_KEY", "").strip()
+        if not master_key:
+            raise Fatal(
+                "Set the gateway master key first:\n"
+                "  $env:LITELLM_MASTER_KEY = op read "
+                "'op://BadgerBrain/LITELLM_MASTER_KEY/credential'"
+            )
+        wanted = list(args.models or TEAM_MODELS)
+        inc = [x for x in args.set_models if not x.startswith("!")] or ["*"]
+        exc = [x[1:] for x in args.set_models if x.startswith("!")]
+
+        def picked(name):
+            return (any(fnmatch.fnmatchcase(name, x) for x in inc)
+                    and not any(fnmatch.fnmatchcase(name, x) for x in exc))
+
+        def needs(current):
+            return current != wanted and (args.overwrite or not current)
+
+        teams = [t for t in list_teams_full(args.gateway, master_key) if picked(t["alias"])]
+        keys = list_keys(args.gateway, master_key)
+        loose = [k for k in keys if not k["team_id"] and k["alias"] and picked(k["alias"])]
+        team_changes = [t for t in sorted(teams, key=lambda t: t["alias"]) if needs(t["models"])]
+        key_changes = [k for k in sorted(loose, key=lambda k: k["alias"]) if needs(k["models"])]
+
+        print(f"Model list: {wanted}")
+        print(f"{len(teams)} team(s) match; {len(team_changes)} need a change.")
+        for t in team_changes:
+            print(f"  team {t['alias']}: {t['models'] or '(every model)'} -> {wanted}")
+        for t in teams:
+            if t["models"] and t not in team_changes and t["models"] != wanted:
+                print(f"  team {t['alias']}: keeps {t['models']} (--overwrite to replace)")
+        print(f"{len(loose)} key(s) with no team match; {len(key_changes)} need a change.")
+        for k in key_changes:
+            print(f"  key {k['alias']}: {k['models'] or '(every model)'} -> {wanted}")
+        # A key's own list narrows its team's further; worth seeing, not changing.
+        own = [k for k in keys if k["team_id"] and k["models"]]
+        for k in own:
+            print(f"  note: key {k['alias'] or '(no alias)'} has its own list {k['models']}")
+        if not team_changes and not key_changes:
+            return 0
+        if not args.apply:
+            print("\nDry run. Re-run with --apply to update these.")
+            return 0
+        failed = 0
+        for t in team_changes:
+            try:
+                api(args.gateway, master_key, "/team/update",
+                    {"team_id": t["id"], "models": wanted})
+                print(f"updated team: {t['alias']}")
+            except Fatal as e:
+                failed += 1
+                print(f"FAILED: team {t['alias']} -- {str(e).splitlines()[0]}")
+        for k in key_changes:
+            try:
+                api(args.gateway, master_key, "/key/update",
+                    {"key": k["token"], "models": wanted})
+                print(f"updated key: {k['alias']}")
+            except Fatal as e:
+                failed += 1
+                print(f"FAILED: key {k['alias']} -- {str(e).splitlines()[0]}")
+        print("\nDone. Key values are unchanged, so nobody needs a new key.")
+        return 1 if failed else 0
 
     if args.set_limits is not None or args.list or args.revoke:
         master_key = os.environ.get("LITELLM_MASTER_KEY", "").strip()
@@ -716,7 +818,7 @@ def main():
         return 0
 
     if not args.roster:
-        p.error("roster CSV required (or --example, --list, --revoke, --set-limits)")
+        p.error("roster CSV required (or --example, --list, --revoke, --set-limits, --set-models)")
 
     rows = filter_teams(read_roster(args.roster))
 
