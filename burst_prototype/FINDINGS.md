@@ -186,3 +186,8 @@ cents).
 4. Would reserved capacity for known crunch weeks be worth the cost?
 5. Does `max_parallel_requests` on the pilot need dividing by the gateway's
    worker count? Depends on `se-litellm`'s `num_workers`.
+6. Campus network: the gateway is on the RBN, whose ACLs are stateless, so
+   both directions to the front door (out to its TCP 443, and the replies
+   back in) need explicit ACL entries from Network Services. How, and how
+   long it takes, is still to come (Dec 2026). Any other cloud endpoint the
+   gateway calls would need the same.

@@ -122,7 +122,16 @@ cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh --gateway "x.x.x.x/32" && ./f
 `setup.sh` saves the IP in SSM Parameter Store, not in this public repo, and
 reuses it on later runs. It should print `port 443 open to: x.x.x.x/32`.
 
-`setup.sh` should say `port 443 open to: x.x.x.x/32`.
+**The campus side.** The gateway sits on the Research Backbone Network (RBN),
+whose ACLs are not stateful: allowing the gateway's requests out does not
+let the answers back in. Both directions need explicit ACL entries from
+Network Services:
+
+- out: gateway → front door IP, TCP 443
+- in: front door IP, TCP source port 443 → gateway (the replies)
+
+Until then the gateway can't reach AWS. (Status, Dec 2026: to be set up
+with Network Services; details to follow.)
 
 ## Step 2 — The certificate and the key, for `se-litellm`
 
