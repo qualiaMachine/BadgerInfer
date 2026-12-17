@@ -56,7 +56,7 @@ cat > "$T/fd.json" <<J
   "arn:aws:ec2:*:${ACCOUNT_ID}:network-interface/*","arn:aws:ec2:*:${ACCOUNT_ID}:security-group/*","arn:aws:ec2:*:${ACCOUNT_ID}:volume/*",
   "arn:aws:ec2:*:${ACCOUNT_ID}:spot-instances-request/*"]},
  {"Effect":"Allow","Action":"ec2:CreateTags","Resource":"*","Condition":{"StringEquals":{"ec2:CreateAction":"RunInstances"}}},
- {"Effect":"Allow","Action":["ec2:DescribeInstances","ec2:DescribeImages","ec2:DescribeSecurityGroups","ec2:DescribeInstanceTypeOfferings"],"Resource":"*"},
+ {"Effect":"Allow","Action":["ec2:DescribeInstances","ec2:DescribeImages","ec2:DescribeSecurityGroups","ec2:DescribeInstanceTypeOfferings","ec2:DescribeSubnets"],"Resource":"*"},
  {"Effect":"Allow","Action":"iam:PassRole","Resource":["arn:aws:iam::${ACCOUNT_ID}:role/${ROLE}","arn:aws:iam::${ACCOUNT_ID}:role/${SCHED_ROLE}"]},
  {"Effect":"Allow","Action":"ssm:GetParameter","Resource":["arn:aws:ssm:*:${ACCOUNT_ID}:parameter${KEY_PARAM}","arn:aws:ssm:*::parameter/aws/service/*",
   "arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_CERT_PARAM}","arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_TLSKEY_PARAM}"]},

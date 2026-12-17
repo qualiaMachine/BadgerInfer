@@ -46,8 +46,16 @@ for r in $REGIONS; do
   for az in $(aws ec2 describe-instance-type-offerings --location-type availability-zone \
       --filters "Name=instance-type,Values=${TYPE}" --query 'InstanceTypeOfferings[].Location' --output text); do
     printf '  %-12s %-12s %-9s ' "$az" "$TYPE" "$MARKET"
+    # Launch into the zone's default subnet with a public IP, always. The
+    # front door reaches the GPU server over its public IP, and the server
+    # pulls the image and weights over the internet; a subnet that doesn't
+    # hand out public IPs (seen in us-west-2d, Dec 17) leaves it unreachable
+    # and unable to start, billing for nothing.
+    subnet="$(aws ec2 describe-subnets --filters "Name=availability-zone,Values=${az}" "Name=default-for-az,Values=true" \
+      --query 'Subnets[0].SubnetId' --output text 2>/dev/null)"
+    case "$subnet" in subnet-*) ;; *) echo "no default subnet; skipped"; continue ;; esac
     if out="$(aws ec2 run-instances --instance-type "$TYPE" --image-id "$ami" "${market_opts[@]}" \
-        --placement "AvailabilityZone=${az}" --security-group-ids "$sg" \
+        --network-interfaces "DeviceIndex=0,SubnetId=${subnet},Groups=${sg},AssociatePublicIpAddress=true,DeleteOnTermination=true" \
         --iam-instance-profile "Name=${ROLE}" \
         --instance-initiated-shutdown-behavior terminate \
         --metadata-options HttpTokens=required \
