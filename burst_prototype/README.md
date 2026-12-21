@@ -30,16 +30,17 @@ users ──▶ gateway ────┤
                                                      arrives; deletes itself after 20 idle min
 ```
 
-AWS has two parts:
+AWS has two parts, in the order a request reaches them:
 
+- The **GPU proxy** is a tiny, always-on server at a fixed address. It has
+  no GPU and costs about $10 a month. The gateway only ever talks to the
+  GPU proxy, which decides when to launch a GPU server and forwards
+  requests to it once it's up. (Its scripts are named `frontdoor`.)
 - The **GPU server** runs the model and costs $3.36–5.27 an hour, only
-  while it exists: the GPU proxy launches it when overflow arrives, and it
-  deletes itself when idle (steps 4 and 5 below).
-- The **GPU proxy** is a tiny, always-on server in front of the GPU server,
-  at a fixed address. It has no GPU and costs about $10 a month. The
-  gateway only ever talks to the GPU proxy, which forwards requests to the
-  GPU server and decides when to launch one. (Its scripts are named
-  `frontdoor`.)
+  while it exists. The GPU proxy launches it when overflow arrives, and it
+  deletes itself after 20 minutes with no requests.
+
+What happens to each request:
 
 1. **Pilot first.** The pilot takes up to 16 requests at a time (8 being
    worked on, 8 waiting briefly). Outside a spike, that's every request.
