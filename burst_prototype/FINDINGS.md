@@ -229,3 +229,11 @@ cents).
    [ec2/RUNBOOK.md](ec2/RUNBOOK.md#rotating-the-api-key)). The test-era key
    was shown in a chat transcript; low risk, since the front door only
    accepts the gateway's IP.
+9. Cost model for billing back. AWS cost isn't proportional to tokens: a
+   fixed ~$15–20/month (front door, IP, weights and image in three
+   regions) plus GPU hours per burst, each burst carrying ~0.45 h of cold
+   start and idle tail. One option: fixed costs as service overhead, and
+   each burst's GPU cost split by each team's share of the tokens AWS
+   served in it (front door `events` gives the windows; the gateway's
+   spend logs give who was served on AWS). Not built. Activate the
+   `Project` cost allocation tag so Cost Explorer can break it out.

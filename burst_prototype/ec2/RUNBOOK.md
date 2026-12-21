@@ -68,8 +68,13 @@ Costs:
 - GPU server: `g7e.2xlarge` is $3.36/h on demand, so a full 4-hour run is
   about $13. When none is free it falls back to `g7e.4xlarge` ($4.00/h) and
   `g7e.8xlarge` ($5.27/h): same GPU, more CPU and memory.
+- Every wake also pays for the 7 min cold start and the 20 idle minutes
+  before it shuts down: about 0.45 h, roughly $1.50 on a `g7e.2xlarge`,
+  however few requests it served. A wake that finds no GPU costs nothing.
 - Always on: front door about $6/month, its fixed IP about $3.60/month,
-  weights in S3 about $2/month per region.
+  weights in S3 about $1–2/month per region, the vLLM image in ECR about
+  $1–2/month per region (estimate). About $15–20/month with three regions.
+  Data transfer is negligible (text only).
 
 ## Before you start (one time)
 
