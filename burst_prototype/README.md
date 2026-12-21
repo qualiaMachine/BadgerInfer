@@ -99,10 +99,14 @@ buckets and the ECR repos.
 
 ### Who pays for AWS
 
-Not decided, and nothing is built. The first option is not to bill it back
-at all and treat it as a cost of running the service. That works while the
-GPU-hour limit is low; 40 hours is a starting value, and the more it's
-raised, the more a fair split matters.
+Not decided, and nothing is built. It matters from the start: during the
+first BadgerInfer buildout the campus side will have only a few GPU nodes
+and is expected to be short of capacity, so AWS will carry real load and
+the GPU-hour limit will be set well above the 40 hours used for testing.
+Every 100 GPU hours a month is about $340–530.
+
+Not billing it back at all, and treating it as a cost of running the
+service, is the simplest option, but it gets expensive as the limit rises.
 
 If it is split between teams, GPU cost follows the tokens served closely
 enough that a split by tokens is fair in amount. The real choice is whose
@@ -234,6 +238,13 @@ Limits that production doesn't fix:
   answering: its 4-hour limit (shorter when the monthly cap is nearly used
   up), the 2 a.m. shutdown, and AWS reclaiming a spot server. That user
   sees a broken answer and has to retry. Not fixed yet.
+- **Built for spikes, and one GPU at most.** Only one GPU server runs at a
+  time. It serves 8 requests at once, like the pilot, so AWS can about
+  double what this model handles and no more; anything beyond that still
+  waits. And if the campus GPUs are full most of the day, the GPU server
+  runs most of the day: about $2,450 a month around the clock at $3.36/h.
+  For a standing shortage, running several servers (not built) and
+  reserved capacity are the things to look at.
 - **Larger models need multi-GPU servers**, and an 8-GPU `g7e` needs 192
   vCPUs of GPU quota per region, not the 32 set up for this model.
 
