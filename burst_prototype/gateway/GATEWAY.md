@@ -4,9 +4,10 @@ How LiteLLM sends `qwen4-35b-a3b` overflow to the
 [EC2 burst server](../ec2/RUNBOOK.md), how that stays fair across keys, and
 the steps: a one-user test first, then production.
 
-Checked against LiteLLM 1.113.4, the gateway's version, in Dec 2026. That
-covers its source, its docs and a local run with a fake pilot and the real
-front door. Not yet run on the real gateway.
+Checked against LiteLLM 1.113.4 in Dec 2026: its source, its docs and a
+local run with a fake pilot and the real front door. The one-user test then
+passed on the real gateway (LiteLLM 1.114.0) on Dec 21: overflow from the
+hidden test model was answered on AWS. Production (step 4) not yet done.
 
 ## How it works
 

@@ -11,8 +11,9 @@ only while it runs. Bursting to a *different* model was ruled out.
 **Where it stands:** the [EC2 prototype](ec2/RUNBOOK.md) works end to end
 (Dec 17): a g7e in Ohio, `READY` 7 min after launch, about 150 tokens/s for
 one request, the same as the pilot. A [front door](ec2/RUNBOOK.md) now
-wakes it on overflow, and the [gateway design](gateway/GATEWAY.md) is
-tested locally against LiteLLM 1.113.4 but not yet on the real gateway. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
+wakes it on overflow, and the [gateway design](gateway/GATEWAY.md) works
+on the real gateway: on Dec 21 a test model's overflow was answered on AWS
+(see below). Not yet on the real `qwen4-35b-a3b`. The [SageMaker prototype](sagemaker/RUNBOOK.md) works
 as far as AWS lets it, but AWS never gave it a GPU big enough for this
 model.
 
@@ -74,8 +75,12 @@ the weights from S3, and runs vLLM. The server terminates itself when idle.
   test model (`qwen4-35b-a3b-burst-test`, access group `burst-test`):
   4 requests at once all answered `200` by the pilot within 0.5 s, the
   overflow reached the front door over the pinned certificate with the
-  right key, was refused as "asleep", and woke the GPU server. Not yet
-  tested: answers actually served by AWS through the gateway (no GPU free).
+  right key, was refused as "asleep", and woke the GPU server.
+- ✅ Overflow answered on AWS through the gateway, Dec 21: with a
+  g7e.2xlarge ready in Oregon, 4 requests at once gave 1 on the pilot
+  (first token 0.3 s, 127 tokens/s) and 3 on AWS (first token 0.8–1.6 s,
+  83–100 tokens/s), all `200`. The extra first-token time is the hops
+  (gateway → front door in Ohio → GPU in Oregon).
 - ✅ Wakes on demand: an always-on front door (t4g.micro, ~$10/month with its
   IP) answers 503 at once while the GPU server sleeps, and launches it
   after 3 overflow requests in 2 minutes. Every wake, failed launch, cold
@@ -137,6 +142,8 @@ seconds on EC2.
 | Dec 17 20:01 | EC2 (front door, by hand) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge; on-demand then spot | ❌ Ohio and Oregon on-demand `InsufficientInstanceCapacity` again; Virginia `VcpuLimitExceeded` and spot `MaxSpotInstanceCountExceeded` (quotas still 0, increases pending) |
 | Dec 17 21:46 | EC2 (front door wake, from the gateway test) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge | ✅ **got a g7e.8xlarge on demand in us-west-2d.** But us-west-2d's subnet gave it no public IP, so the front door couldn't reach it and it couldn't download anything; stopped by hand. Fixed: `start.sh` now always asks for a public IP |
 | Dec 17 21:55 | EC2 (front door, by hand, to test the public-IP fix) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge; on-demand then spot | ❌ all 60 zone/size/market tries failed: on-demand `InsufficientInstanceCapacity` in Ohio and Oregon, Virginia and spot still blocked by quota. A full pass took 341 s. The public-IP fix is still untested on a real launch |
+| Dec 17 22:03 | EC2 (front door, by hand) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge | ✅ g7e.8xlarge on demand in us-west-2d after 162 s, **with a public IP** (fix confirmed), `READY` 6.5 min after launch. Nobody sent requests, so it shut itself down after 20 idle min (0.44 h, about $2.30) |
+| Dec 21 20:02 | EC2 (front door, by hand) | burst | us-east-2, us-west-2, us-east-1 | g7e.2xlarge, 4xlarge, 8xlarge | ✅ g7e.2xlarge on demand in us-west-2d; served the first gateway overflow on AWS |
 
 What this showed:
 
@@ -169,11 +176,14 @@ cents).
 - The org blocks creating IAM users (`iam:CreateUser`). Roles work; assumed
   roles last 1 hour.
 - Quotas raised: SageMaker endpoint usage 1 for each g7e/g6e/g6 size tried;
-  EC2 G and VT on-demand 64 vCPUs in us-east-2 and us-west-2. H100
-  (`ml.p5.4xlarge`) endpoint quota is 0.
+  EC2 G and VT on-demand 64 vCPUs and G and VT spot 32 vCPUs in us-east-2,
+  us-west-2 and us-east-1; EC2 P on-demand 16 vCPUs (one p5.4xlarge, 1×
+  H100) in us-east-2 and us-west-2 (approved by Dec 21). SageMaker H100
+  (`ml.p5.4xlarge`) endpoint quota is 0. Multi-GPU sizes (g7e.12xlarge and
+  up, for larger models) would need G and VT raised to 192.
 - SageMaker hourly prices in Ohio: ml.g7e.2xlarge $4.20, ml.g6e.12xlarge
   $13.12, ml.g6.12xlarge $5.75, ml.p5.4xlarge $7.91.
-- Weights and image live in both Ohio and Oregon
+- Weights and image live in Ohio, Oregon and Virginia
   (`badgerinfer-burst-<account>-<region>` buckets, `badgerinfer-burst/vllm-openai` ECR repos).
 
 ## Practical lessons
@@ -196,7 +206,7 @@ cents).
 1. ~~EC2 cold start time and tokens/s on g7e.~~ 7 min; ~150 tokens/s per request (Dec 17).
 2. ~~How the gateway link is secured and how the server gets woken.~~ Front
    door with a pinned certificate, gateway IP only; wakes on overflow
-   (Dec 17, tested locally). Next: the one-user test on the real gateway.
+   (Dec 17). Tested on the real gateway with a hidden test model (Dec 21).
 3. Is a g7e there on the days we actually need it? Repeat the EC2 zone check
    at busy times before relying on it. Since Dec 17 the launch also falls
    back to `g7e.4xlarge` and `g7e.8xlarge` (same single GPU, $4.00 and
@@ -204,8 +214,8 @@ cents).
    those is free on demand, it tries spot, and Virginia (us-east-1) was
    added as a third region.
 4. Would reserved capacity for known crunch weeks be worth the cost?
-5. Does `max_parallel_requests` on the pilot need dividing by the gateway's
-   worker count? Depends on `se-litellm`'s `num_workers`.
+5. ~~Does `max_parallel_requests` on the pilot need dividing by the gateway's
+   worker count?~~ No: `se-litellm` runs one worker (`--num_workers 1`).
 6. Campus network, for production: once the gateway moves to the RBN (not
    yet, Dec 2026), its stateless ACLs mean both directions to the front
    door (out to its TCP 443, and the replies back in) need explicit ACL
