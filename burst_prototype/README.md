@@ -40,8 +40,17 @@ Users cannot reach either AWS instance directly.
 
 ## Routing and autoscaling
 
-The gateway applies the per-key limits first, then sends the request to
-on premises or AWS depending on which has room at that moment.
+Three limits decide what happens to a request. The first two are rate
+limits on each key and refuse requests. The third is the burst trigger and
+refuses nothing.
+
+| Limit | Counted over | Applies | A request past it | What it is for |
+|---|---|---|---|---|
+| 8 requests in progress | One key | Always | Gets a 429 | The model runs 8 at once, so more from one key would only wait. Also keeps one key from reaching the burst trigger alone |
+| 12,500 output tokens a minute | One key | Only while the model is busy: about 50,000 output tokens this minute, on premises and AWS together | Gets a 429 until the minute ends | Shares the GPUs fairly when there are not enough, including while AWS is starting, unavailable or over its monthly hours |
+| 16 requests in progress on premises | All keys together | Always | Goes to AWS, or waits on premises until AWS is ready | Adds capacity |
+
+The gateway checks the two key limits first, then routes the request:
 
 ```
                       request for qwen4-35b-a3b
@@ -109,16 +118,6 @@ sequences wait in its queue.
 
 An instance in use is not shut down. Only a Spot reclaim cuts off a
 response in progress on AWS, and the user must retry.
-
-### Per-key limits
-
-A request over one of its key's limits gets a 429, wherever there is room:
-
-| The key | Result |
-|---|---|
-| Sends 40 requests at once | 8 run and 32 get a 429 |
-| Is past its token share while the model is busy | 429 until the minute ends. Other keys are not affected |
-| Was raised to 24 requests in progress and sends 24 | All pass. 16 go on premises and 8 overflow to AWS |
 
 ## Performance and availability
 
