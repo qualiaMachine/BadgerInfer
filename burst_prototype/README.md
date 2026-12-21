@@ -146,8 +146,10 @@ Outstanding decisions include:
 - Accounting for models with different inference costs.
 - Team-level burst eligibility and spending limits.
 
-Cost recovery is not yet implemented. The usage data it needs is already
-logged by the gateway and the GPU proxy.
+The usage data is already collected: the gateway logs each team's tokens
+per request, and the GPU proxy logs each instance's run time and the
+requests it served. What remains is choosing a model and writing the
+monthly report that applies it.
 
 ## Data handling
 
@@ -210,7 +212,8 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Enable overflow routing for production `qwen4-35b-a3b` traffic.
 - [ ] Detect drift between the on-premises and AWS model configuration.
 - [ ] Implement operational alerts.
-- [ ] Implement cost recovery and group-level burst controls.
+- [ ] Choose a billing model and write the monthly report that applies it.
+- [ ] Add group-level burst controls.
 - [ ] Support graceful instance termination without interrupting active
       requests.
 - [ ] Evaluate scaling beyond a single GPU instance.
