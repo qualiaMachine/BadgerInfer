@@ -100,6 +100,9 @@ most doubles this model's serving capacity.
 | Each launch | About $1.50 (7 min startup plus 20 min idle before shutdown) |
 | GPU proxy, storage and networking | $15–20/mo |
 
+Each launch tries the cheapest size first, and on-demand before Spot: Spot
+costs less, but AWS can reclaim it mid-response.
+
 Monthly GPU usage is capped by `MAX_GPU_HOURS_MONTH` in `aws/ec2.env`.
 
 | Monthly GPU hours | Estimated monthly cost |
