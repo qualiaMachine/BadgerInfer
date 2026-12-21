@@ -81,10 +81,9 @@ demand first shows how often and for how long extra capacity is needed.
 Whether to reserve capacity, and how much, should be decided from that
 record.
 
-Cloud bursting in its current form is better suited to sustained periods of
-elevated demand than short traffic spikes: the first 7–10 minutes of a
-spike are not helped, and one instance at most doubles this model's serving
-capacity.
+Two limits on what bursting adds: the first 7–10 minutes of a spike are
+served on premises only, because of the cold start, and one instance at
+most doubles this model's serving capacity.
 
 ## AWS costs
 
