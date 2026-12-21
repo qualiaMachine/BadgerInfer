@@ -307,9 +307,10 @@ nothing behind it hang until they time out before moving on to `order: 3`.
   - Requests AWS turned away that went back to the pilot show the
     pilot's `api_base`. The front door's `refused` count says how many
     there were.
-- **The cost in AWS terms:** **AWS Billing > Cost Explorer**, filtered to
-  EC2 and the `Project` tag `badgerinfer-burst` once that tag is enabled
-  for cost allocation (**Billing > Cost allocation tags**).
+- **The cost in AWS terms:** **AWS Billing > Cost Explorer** for the burst
+  account (it holds nothing else). Breaking it down by tag needs UW–Madison's
+  pre-approved cost allocation tags on the resources; the prototype's own
+  `Project` tag isn't one of them (see FINDINGS open question 9).
 
 ## Not done yet
 
