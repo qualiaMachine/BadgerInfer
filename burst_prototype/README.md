@@ -373,6 +373,11 @@ file (one JSON line per event, no prompts or answers):
 aws s3 cp s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-east-2/frontdoor/events.jsonl - | tail -20
 ```
 
+The file is small and nothing trims it: about 125 bytes for each request
+answered on AWS, 61 for each one sent back to the pilot, and a few hundred
+per launch. 100,000 overflow requests is 6–13 MB. The GPU server's own logs
+are deleted with the server.
+
 A request with the wrong API key gets a `401` and isn't logged as an event.
 If the gateway sends overflow but `events` shows no refusals, check
 `BURST_VLLM_API_KEY` in `se-litellm` first.

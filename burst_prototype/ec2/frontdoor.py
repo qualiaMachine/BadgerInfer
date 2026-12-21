@@ -73,6 +73,8 @@ def event(kind, **fields):
             f.write(line + "\n")
     except OSError:
         log.exception("can't write %s", EVENTS)
+    if kind == "gpu_gone":
+        S.month_done = None  # the month's finished hours changed: recount
     if kind not in ("forwarded", "refused"):
         log.info("event %s", line)
 
@@ -97,6 +99,8 @@ class State:
     restore_pending = False  # the log was missing at boot and S3 hasn't answered yet
     backed_up = None      # (size, mtime) of the event log as last copied to S3
     last_backup = 0.0     # when that copy was made
+    month_done = None     # (month start, seconds of finished GPU runs in it), so the
+                          # event log isn't re-read on every refused request
 
 
 S = State()
@@ -154,17 +158,23 @@ def gpu_hours_this_month():
     log, plus the one running now."""
     t = time.gmtime()
     month_start = calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0))
-    secs = 0.0
-    try:
-        with open(EVENTS) as f:
-            for line in f:
-                if '"gpu_gone"' not in line:
-                    continue
-                e = json.loads(line)
-                if e["ts"] >= month_start:
-                    secs += e.get("up_s", 0)
-    except (OSError, ValueError):
-        log.exception("can't read %s", EVENTS)
+    if S.month_done and S.month_done[0] == month_start:
+        secs = S.month_done[1]
+    else:
+        secs = 0.0
+        try:
+            with open(EVENTS) as f:
+                for line in f:
+                    if '"gpu_gone"' not in line:
+                        continue
+                    e = json.loads(line)
+                    if e["ts"] >= month_start:
+                        secs += e.get("up_s", 0)
+            S.month_done = (month_start, secs)
+        except FileNotFoundError:
+            S.month_done = (month_start, 0.0)  # nothing logged yet
+        except (OSError, ValueError):
+            log.exception("can't read %s", EVENTS)
     if S.gpu:
         secs += max(0.0, time.time() - max(S.gpu["launched"], month_start))
     return secs / 3600
@@ -204,6 +214,7 @@ def restore_events():
         f.write(old if old.endswith(b"\n") or not old else old + b"\n")
         f.write(new)
     os.replace(EVENTS + ".tmp", EVENTS)
+    S.month_done = None
     S.history_ok, S.restore_pending = True, False
     log.info("event log restored from s3://%s/%s (%d bytes)", EVENTS_BUCKET, EVENTS_KEY, len(old))
 
