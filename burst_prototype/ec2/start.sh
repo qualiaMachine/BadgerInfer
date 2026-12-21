@@ -61,7 +61,7 @@ for r in $REGIONS; do
         --metadata-options HttpTokens=required \
         --block-device-mappings "[{\"DeviceName\":\"${rootdev}\",\"Ebs\":{\"VolumeSize\":${ROOT_GB},\"VolumeType\":\"gp3\",\"Throughput\":500,\"DeleteOnTermination\":true}}]" \
         --user-data "file://$T/ud.sh" \
-        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NAME}},{Key=Project,Value=${PREFIX}},{Key=Role,Value=gpu}]" \
+        --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${NAME}},{Key=Project,Value=${PREFIX}},{Key=Role,Value=gpu},{Key=Model,Value=${SERVED_NAME}}]" \
         --query 'Instances[0].InstanceId' --output text 2>&1)"; then
       ID="$out"; echo "GOT ONE: ${ID} (${TYPE}, ${MARKET})"; break 4
     fi

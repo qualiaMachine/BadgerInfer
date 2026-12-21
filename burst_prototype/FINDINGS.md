@@ -240,6 +240,6 @@ cents).
    ([KB 72454](https://kb.wisc.edu/72454); keys are case-sensitive). The
    prototype's `Project=badgerinfer-burst`, `Role` (`frontdoor` or `gpu`)
    and `Name` are all on that list, so instances already report, split
-   into always-on and burst cost. To do: tag the instances' disks, the S3
-   buckets and the ECR repos too; add `Model` (the served model, to bill
-   per model) and `Environment` (prototype or production) to GPU servers.
+   into always-on and burst cost. GPU servers also carry `Model` (the
+   served model, to bill per model) since Dec 21. Not tagged: the
+   instances' disks, the S3 buckets and the ECR repos.
