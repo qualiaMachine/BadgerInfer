@@ -4,7 +4,8 @@ When the pilot's GPUs are full, the gateway sends the extra requests for
 `qwen4-35b-a3b` to a GPU server in AWS running the same model, weights and
 vLLM settings. The AWS server only exists while it's needed and deletes
 itself when idle, so we pay by the hour of use, plus about $20 a month to
-keep it ready.
+keep it ready. GPU time is capped at 40 hours a month, so the most it can
+cost is about $230 a month.
 
 **Status (Dec 21, 2026): works, not in production.** Tested end to end on
 the real gateway with a hidden test model: overflow was answered on AWS.
@@ -58,10 +59,12 @@ the gateway's existing per-key rate limiter.
 | GPU server, while running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
 | Always on: front door, fixed IP, weights and image in 3 regions | About $15–20/month |
+| **Most in a month** | **About $155–230**: the 40-hour GPU cap plus the always-on cost |
 
-A start that finds no GPU costs nothing. GPU hours are capped at 40 a
-month by default ([monthly cap](#what-keeps-it-from-running-up-a-bill)).
-`./frontdoor.sh events` reports GPU hours and their cost. Everything is in its own AWS account
+A start that finds no GPU costs nothing. The cap is set in `ec2/ec2.env`
+([monthly cap](#what-keeps-it-from-running-up-a-bill)); `./frontdoor.sh
+check` shows hours used and left this month, and `./frontdoor.sh events`
+GPU hours and their cost. Everything is in its own AWS account
 (`doit-rci-model-gateway`), so that account's bill is the whole cost.
 
 **Billing back.** AWS cost isn't proportional to tokens, because of the
@@ -92,8 +95,9 @@ buckets and the ECR repos.
    checks this; if they drift, answers differ depending on which server
    responds.
 5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
-   fail to find a GPU, or hit the monthly cap. At minimum, set up the budget email
-   (`sagemaker/00_budget.sh`) and check `./frontdoor.sh events` weekly.
+   fail to find a GPU, or hit the monthly cap. At minimum, set up the
+   budget email (`sagemaker/00_budget.sh`) and check `./frontdoor.sh
+   events` weekly.
 6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
 7. **Campus network, later.** When the gateway moves to the Research
