@@ -127,8 +127,8 @@ Limits that production doesn't fix:
   in Dec 2026 found none free. Each start tries 3 sizes in 3 regions, on
   demand then spot. For known busy weeks, reserved capacity is the fix
   ([What was tried](#what-was-tried)).
-- **Larger models need multi-GPU servers.** A quota raise to 192 vCPUs per
-  region (enough for 8-GPU servers) is pending.
+- **Larger models need multi-GPU servers**, and an 8-GPU `g7e` needs 192
+  vCPUs of GPU quota per region, not the 32 set up for this model.
 
 ## Running the AWS side
 
@@ -465,11 +465,8 @@ parallel 2, vLLM load 4); 135–154 tokens/s for one request, like the pilot;
 through the gateway, AWS first token 0.8–1.6 s against the pilot's 0.3 s.
 
 Account notes: the UW organization blocks IAM users (roles only, 1-hour
-sessions). GPU quotas approved by Dec 21: G and VT 64 vCPUs on demand and 32
-spot in Ohio, Oregon and Virginia; H100 (P) 16 vCPUs in Ohio and Oregon.
-`CASE_CLOSED` on a quota request doesn't mean approved: check the value with
-`aws service-quotas get-service-quota`. CloudShell drops after 20–30 idle
-minutes and its home folder is per region. Not every default subnet gives
+sessions). CloudShell drops after 20–30 idle minutes and its home folder is
+per region. Not every default subnet gives
 out public IPs, so `start.sh` always asks for one.
 
 Open: how often a GPU is free at busy times; how often AWS reclaims a spot
