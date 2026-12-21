@@ -60,7 +60,7 @@ cat > "$T/fd.json" <<J
  {"Effect":"Allow","Action":"iam:PassRole","Resource":["arn:aws:iam::${ACCOUNT_ID}:role/${ROLE}","arn:aws:iam::${ACCOUNT_ID}:role/${SCHED_ROLE}"]},
  {"Effect":"Allow","Action":"ssm:GetParameter","Resource":["arn:aws:ssm:*:${ACCOUNT_ID}:parameter${KEY_PARAM}","arn:aws:ssm:*::parameter/aws/service/*",
   "arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_CERT_PARAM}","arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_TLSKEY_PARAM}"]},
- {"Effect":"Allow","Action":["scheduler:CreateSchedule","scheduler:DeleteSchedule"],"Resource":"arn:aws:scheduler:*:${ACCOUNT_ID}:schedule/${SCHED_GROUP}/*"},
+ {"Effect":"Allow","Action":["scheduler:CreateSchedule","scheduler:UpdateSchedule","scheduler:DeleteSchedule"],"Resource":"arn:aws:scheduler:*:${ACCOUNT_ID}:schedule/${SCHED_GROUP}/*"},
  {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/*"},
  {"Effect":"Allow","Action":"s3:PutObject","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/events.jsonl"},
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-*"}

@@ -7,11 +7,9 @@ L=/var/log/burst-boot.log
 say() { echo "$(date -u +%H:%M:%S) $*" | tee -a "$L"; }
 say "booted"
 
-# Safety first. Shutting down terminates this instance (start.sh sets that),
-# so each of these ends all billing for it.
-shutdown -h "+$((LIFETIME_HOURS * 60))" "burst lifetime reached" 2>/dev/null
-systemd-run --unit=burst-backstop --on-calendar="*-*-* ${BACKSTOP_TIME} ${BACKSTOP_TZ}" /sbin/shutdown -h now >/dev/null
-say "safety: lifetime ${LIFETIME_HOURS} h, nightly shutdown ${BACKSTOP_TIME} ${BACKSTOP_TZ}"
+# Shutting down terminates this instance (start.sh sets that), which ends
+# all billing for it. The idle watchdog below is what shuts it down; if the
+# server hangs, the AWS-side schedule deletes it (see DEADMAN_MINUTES).
 
 # Fast local disk for the weights: the instance's NVMe drive if it has one.
 DIR=/opt/dlami/nvme

@@ -15,8 +15,11 @@
   forwarded, to the least busy, and WAKE_REQUESTS of them within
   WAKE_WINDOW_S launch another.
 - Monthly cap: once MAX_GPU_HOURS_MONTH GPU hours are used this calendar
-  month, it launches nothing more until the next month, and each launch is
-  given only the hours left (start.sh --hours).
+  month, it launches nothing more and forwards nothing more until the next
+  month. A running GPU server finishes what it has and shuts down idle.
+- Each GPU server has an AWS-side schedule that deletes it if it hangs. While
+  a server is healthy and getting requests, this pushes that time out to
+  DEADMAN_MINUTES from now (./deadman.sh), so one in use is never deleted.
 
 Every event that matters for judging bursting (launch attempts and their
 result, cold-start time, GPU uptime, requests forwarded or refused) is
@@ -33,7 +36,6 @@ import collections
 import hmac
 import json
 import logging
-import math
 import os
 import re
 import ssl
@@ -51,7 +53,8 @@ KEY_PARAM = os.environ["KEY_PARAM"]
 WAKE_REQUESTS = int(os.environ.get("WAKE_REQUESTS", "3"))
 WAKE_WINDOW_S = int(os.environ.get("WAKE_WINDOW_S", "120"))
 RETRY_LAUNCH_S = int(os.environ.get("RETRY_LAUNCH_S", "300"))
-LIFETIME_HOURS = int(os.environ.get("LIFETIME_HOURS", "4"))
+DEADMAN_MINUTES = int(os.environ.get("DEADMAN_MINUTES", "60"))
+RENEW_S = DEADMAN_MINUTES * 60 / 4  # how often a GPU server in use has its deletion time pushed out
 MAX_GPU_HOURS_MONTH = float(os.environ.get("MAX_GPU_HOURS_MONTH", "0"))  # 0 = no cap
 MAX_GPU_INSTANCES = max(1, int(os.environ.get("MAX_GPU_INSTANCES", "1")))
 SEQS_PER_INSTANCE = max(1, int(os.environ.get("SEQS_PER_INSTANCE", "8")))
@@ -99,6 +102,8 @@ class State:
     ready = set()         # ids of those whose vLLM answers /health
     busy = collections.Counter()  # id -> requests in progress on it
     wake_started = {}     # id -> when the launch that got it began
+    last_used = {}        # id -> when a request was last sent to it, or finished on it
+    renewed = {}          # id -> when its AWS-side deletion time was last pushed out
     launching = False
     last_failed_launch = 0.0
     last_launch_result = ""
@@ -157,8 +162,9 @@ async def watch(app):
                 if i not in new:
                     event("gpu_gone", instance=i, type=g["type"], market=g["market"],
                           region=g["region"], up_s=round(now - g["launched"]))
-                    S.busy.pop(i, None)
-                    S.wake_started.pop(i, None)
+                    for d in (S.busy, S.wake_started, S.last_used, S.renewed):
+                        d.pop(i, None)
+                    asyncio.get_running_loop().create_task(deadman(g, "--delete"))
             for i in ready - S.ready:
                 g = new[i]
                 event("gpu_ready", instance=i, type=g["type"], market=g["market"], region=g["region"], zone=g["zone"],
@@ -170,6 +176,43 @@ async def watch(app):
         except Exception:
             log.exception("watch failed")
         await asyncio.sleep(10)
+
+
+async def deadman(gpu, *extra):
+    """Push a GPU server's AWS-side deletion time out, or with --delete remove
+    the schedule. True if it worked."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "bash", "./deadman.sh", gpu["region"], gpu["id"], *extra, cwd=SCRIPTS,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await proc.communicate()
+        if proc.returncode != 0:
+            log.warning("deadman.sh %s %s failed: %s", gpu["id"], extra, out.decode(errors="replace").strip()[-300:])
+        return proc.returncode == 0
+    except Exception:
+        log.exception("deadman.sh %s", gpu["id"])
+        return False
+
+
+async def keep_alive():
+    """A GPU server that is healthy and has had requests since its deletion
+    time was last set gets that time pushed out, every RENEW_S at most. One
+    that hangs or sits unused is left to the schedule."""
+    while True:
+        try:
+            now = time.time()
+            for g in list(S.gpus):
+                i = g["id"]
+                last = S.renewed.get(i, 0)
+                if i in S.ready and now - last >= RENEW_S and (S.busy[i] > 0 or S.last_used.get(i, 0) > last):
+                    if await deadman(g):
+                        S.renewed[i] = now
+                    else:  # try again in 5 minutes, and leave a trace: unfixed, a server in use gets deleted
+                        S.renewed[i] = now - RENEW_S + min(300, RENEW_S)
+                        event("deadman_renew_failed", instance=i)
+        except Exception:
+            log.exception("keep_alive failed")
+        await asyncio.sleep(min(60, RENEW_S / 3))
 
 
 def gpu_hours_this_month():
@@ -280,12 +323,10 @@ def over_cap():
 async def launch(reason):
     S.launching = True
     started = time.time()
-    left = hours_left()
-    hours = LIFETIME_HOURS if left is None else max(1, min(LIFETIME_HOURS, math.ceil(left)))
-    event("launch_start", reason=reason, lifetime_hours=hours)
+    event("launch_start", reason=reason)
     try:
         proc = await asyncio.create_subprocess_exec(
-            "bash", "./start.sh", "--no-follow", "--hours", str(hours), cwd=SCRIPTS,
+            "bash", "./start.sh", "--no-follow", cwd=SCRIPTS,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         out, _ = await proc.communicate()
         text = out.decode(errors="replace")
@@ -303,6 +344,7 @@ async def launch(reason):
             new = got.group(1) if got else None
             if new:
                 S.wake_started[new] = started
+                S.renewed[new] = time.time()  # start.sh set its deletion time
             S.gpus = await asyncio.to_thread(find_gpus)
             event("launch_ok", seconds=round(time.time() - started), zones=zones, instance=new,
                   region=next((g["region"] for g in S.gpus if g["id"] == new), None))
@@ -339,12 +381,12 @@ def candidates():
 
 
 def unavailable():
-    if S.gpus or S.launching:
+    if over_cap():
+        why, reason = "BadgerInfer burst server: this month's GPU hours are used up.", "cap"
+    elif S.gpus or S.launching:
         why, reason = "BadgerInfer burst server is starting (about 7 minutes).", "starting"
     elif not S.history_ok:
         why, reason = "BadgerInfer burst server: usage history not loaded yet.", "no_history"
-    elif over_cap():
-        why, reason = "BadgerInfer burst server: this month's GPU hours are used up.", "cap"
     elif time.time() - S.last_failed_launch <= RETRY_LAUNCH_S:
         why, reason = "BadgerInfer burst server: no GPU free on AWS right now.", "no_gpu"
     else:
@@ -379,7 +421,7 @@ async def handle(request):
             S.launching = True  # so the status below already says so
             asyncio.get_running_loop().create_task(launch("by hand"))
         return web.json_response(status())
-    order = candidates()
+    order = [] if over_cap() else candidates()  # over the cap: nothing new goes to AWS
     if not order:
         note_demand()
         return unavailable()
@@ -392,6 +434,7 @@ async def handle(request):
     for g in order:
         gid = g["id"]
         S.busy[gid] += 1  # from here: a non-streamed answer sends nothing until it's done
+        S.last_used[gid] = time.time()
         try:
             upstream = await request.app["http"].request(
                 request.method, f"https://{g['ip']}:{GPU_PORT}{request.rel_url}", headers=headers, data=body, ssl=False,
@@ -421,6 +464,7 @@ async def handle(request):
             return resp
     finally:
         S.busy[gid] -= 1
+        S.last_used[gid] = time.time()
         event("forwarded", path=request.path, status=upstream.status, seconds=round(time.time() - t0, 1),
               complete=ok, instance=gid)
 
@@ -429,11 +473,13 @@ async def startup(app):
     app["http"] = aiohttp.ClientSession(auto_decompress=False)
     app["watch"] = asyncio.get_running_loop().create_task(watch(app))
     app["backup"] = asyncio.get_running_loop().create_task(backup_loop())
+    app["keep_alive"] = asyncio.get_running_loop().create_task(keep_alive())
 
 
 async def cleanup(app):
     app["watch"].cancel()
     app["backup"].cancel()
+    app["keep_alive"].cancel()
     await app["http"].close()
     backup_events()  # last copy before a restart or shutdown
 

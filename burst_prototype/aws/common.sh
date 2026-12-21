@@ -96,13 +96,23 @@ on_instance() {
 
 # AWS-side dead-man's switch: terminate this instance at a UTC time. One
 # schedule per instance, in the instance's region; it deletes itself after
-# it fires.
+# it fires. Moves an existing schedule in place; if that isn't possible,
+# replaces it.
 arm_deadman() {  # instance id, "YYYY-MM-DDTHH:MM:SS"
-  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name "ec2-deadman-$1" >/dev/null 2>&1 || true
-  aws scheduler create-schedule --group-name "$SCHED_GROUP" --name "ec2-deadman-$1" \
-    --schedule-expression "at($2)" --schedule-expression-timezone UTC \
-    --flexible-time-window Mode=OFF --action-after-completion DELETE \
+  local a=(--group-name "$SCHED_GROUP" --name "ec2-deadman-$1"
+    --schedule-expression "at($2)" --schedule-expression-timezone UTC
+    --flexible-time-window Mode=OFF --action-after-completion DELETE
     --target "$(jq -cn --arg role "$SCHED_ROLE_ARN" --arg input "{\"InstanceIds\":[\"$1\"]}" \
       '{Arn:"arn:aws:scheduler:::aws-sdk:ec2:terminateInstances", RoleArn:$role, Input:$input,
-        RetryPolicy:{MaximumRetryAttempts:5, MaximumEventAgeInSeconds:3600}}')" >/dev/null
+        RetryPolicy:{MaximumRetryAttempts:5, MaximumEventAgeInSeconds:3600}}')")
+  aws scheduler update-schedule "${a[@]}" >/dev/null 2>&1 && return 0
+  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name "ec2-deadman-$1" >/dev/null 2>&1 || true
+  aws scheduler create-schedule "${a[@]}" >/dev/null
+}
+
+# Set an instance's dead-man's switch to DEADMAN_MINUTES from now (in the
+# current region). Sets DEADMAN_AT.
+renew_deadman() {  # instance id
+  DEADMAN_AT="$(date -u -d "+${DEADMAN_MINUTES} minutes" +%Y-%m-%dT%H:%M:%S)"
+  arm_deadman "$1" "$DEADMAN_AT"
 }

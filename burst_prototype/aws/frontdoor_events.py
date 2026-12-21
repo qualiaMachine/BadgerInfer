@@ -91,7 +91,9 @@ for e in ev:
         print(f"  {when(e['ts'])}    ready, {e['cold_start_s'] / 60:.1f} min after launch ({e.get('type', '')} {e.get('market', '')} in {e.get('zone')})")
     elif k == "gpu_unhealthy":
         print(f"  {when(e['ts'])}    vLLM stopped answering on {e['instance']}")
+    elif k == "deadman_renew_failed":
+        print(f"  {when(e['ts'])}    COULD NOT push out the AWS-side deletion time of {e['instance']}: ./frontdoor.sh logs")
     elif k == "cap_reached":
-        print(f"  {when(e['ts'])}  MONTHLY CAP REACHED ({e['used_hours']} of {e['cap_hours']:g} h): no more launches this month")
+        print(f"  {when(e['ts'])}  MONTHLY CAP REACHED ({e['used_hours']} of {e['cap_hours']:g} h): nothing more goes to AWS this month")
     elif k == "gpu_gone":
         print(f"  {when(e['ts'])}  {e.get('instance', 'GPU server')} gone, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}")

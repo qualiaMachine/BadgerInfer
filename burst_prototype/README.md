@@ -88,7 +88,7 @@ Whether an AWS GPU instance is READY depends on its state:
     │  └── none available: no ────────┘                                        │
     │      retry for 5 minutes                                                 │
     │                                                                          │
-    └─── 20 minutes with no requests, the 4-hour limit, or 2:00 a.m. Central ──┘
+    └───────────── 20 minutes with no requests running or waiting ─────────────┘
 ```
 
 Every number in the diagrams is a setting: 16 is `max_parallel_requests` in
@@ -105,9 +105,8 @@ The gateway sets no limit on requests to AWS. Once an instance is READY,
 every request beyond the 16 goes to it, and those beyond its 8 concurrent
 sequences wait in its queue.
 
-Idle shutdown never interrupts a request. The lifetime limit, the nightly
-shutdown and Spot reclaims do: a response in progress on AWS is cut off and
-the user must retry.
+An instance in use is not shut down. Only a Spot reclaim cuts off a
+response in progress on AWS, and the user must retry.
 
 ### Common cases
 
@@ -188,8 +187,8 @@ Includes $15–20/month in standing costs. Excludes Spot discounts and minor
 charges such as data transfer. The current 40-hour limit is an initial
 testing configuration, not a proposed production budget.
 
-Cost controls include automatic instance termination, maximum instance
-lifetime, a monthly GPU-hour limit, and AWS Budget alerts.
+Cost controls are idle shutdown, a monthly GPU-hour limit, and AWS Budget
+alerts.
 
 Instances carry UW–Madison's approved cost allocation tags
 ([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
@@ -295,9 +294,8 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Implement operational alerts.
 - [ ] Choose a billing model and write the monthly report that applies it.
 - [ ] Add group-level burst controls.
-- [ ] Let responses in progress finish before an instance is terminated.
-      Today the 4-hour limit, the nightly shutdown and Spot reclaims cut
-      them off.
+- [x] Let responses in progress finish before an instance shuts down
+      (Spot reclaims excepted).
 - [x] Support more than one GPU instance (`MAX_GPU_INSTANCES`, set to 1).
 - [ ] Test with two real GPU instances.
 - [ ] Automate model updates, so a new generalist model is rolled out to
@@ -320,18 +318,18 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 - **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU server hours per
   calendar month (40, about $135–210). Before each launch the GPU proxy
   adds up this month's hours from its event log; once they're used up it
-  launches nothing more until the next month, and overflow stays on the
-  pilot. The log is copied to S3 every minute, so the count survives
+  launches nothing more and sends nothing more to AWS until the next
+  month; overflow stays on the pilot. The log is copied to S3 every minute, so the count survives
   rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
-  the log back. A server launched near the cap only gets the hours left,
-  so the cap is overshot by an hour at most. To change it, edit
+  the log back. A server running when the hours run out finishes the
+  requests it has and shuts down idle, so the cap is overshot by those
+  requests plus 20 minutes. To change it, edit
   `aws/ec2.env`, then `./setup.sh && ./frontdoor.sh update`.
 - Deletes itself after 20 minutes with no requests. A server whose vLLM
   never starts is deleted too, after about 50 minutes.
-- Deletes itself 4 hours after boot regardless (`./extend.sh 2` pushes that
-  to 2 hours from now); an AWS schedule deletes it 10 minutes later if the
-  server hangs.
-- Shuts down nightly at 2:00 Central.
+- If a server hangs and can't shut itself down, an AWS schedule deletes it
+  within `DEADMAN_MINUTES` (60). The GPU proxy pushes that time out while
+  the server is healthy and getting requests, so one in use is not deleted.
 - Shutting down deletes the server and its disk. At most `MAX_GPU_INSTANCES` run at a time (1 unless changed).
 - The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
   tagged as this project's.
@@ -530,11 +528,11 @@ quota covers that many of the largest size.
 - When every server is full, requests are still forwarded, to the least
   busy one, and 3 of them within 2 minutes launch another server. Nothing
   is launched while an earlier one is still starting.
-- Each server has its own idle shutdown, 4-hour limit and AWS schedule. The
+- Each server has its own idle shutdown and AWS schedule. The
   monthly cap counts the hours of all of them together.
 - `./frontdoor.sh wake` launches one more by hand, up to the maximum.
-  `./stop.sh` stops all of them. `./logs.sh`, `./test.sh` and `./extend.sh`
-  act on the first one found; to pick one, put its ID in front:
+  `./stop.sh` stops all of them. `./logs.sh` and `./test.sh` act on the
+  first one found; to pick one, put its ID in front:
   `BURST_INSTANCE=i-0abc ./logs.sh` (`./status.sh` lists the IDs).
 
 Tested against simulated GPU servers only, not yet with two real ones.

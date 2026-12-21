@@ -8,15 +8,12 @@
 # Nothing to resume.
 #   ./start.sh              launch and follow the boot
 #   ./start.sh --no-follow  launch and return (what the front door runs)
-#   --hours N               shut down after N hours instead of LIFETIME_HOURS,
-#                           if that's sooner (the front door's monthly cap)
 # Normally the front door starts it on demand; this is for starting by hand.
 source "$(dirname "$0")/common.sh"
 FOLLOW=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-follow) FOLLOW=0 ;;
-    --hours) shift; [ "${1:-0}" -ge 1 ] 2>/dev/null && [ "$1" -lt "$LIFETIME_HOURS" ] && LIFETIME_HOURS="$1" ;;
   esac
   shift
 done
@@ -50,7 +47,7 @@ for r in $REGIONS; do
   [ "$sg" = None ] && { echo "  no security group: run ./setup.sh"; continue; }
 
   { echo '#!/bin/bash'
-    for v in R BUCKET ECR_HOST IMAGE WEIGHTS_DIR VLLM_ARGS PORT IDLE_MINUTES LIFETIME_HOURS BACKSTOP_TIME BACKSTOP_TZ KEY_PARAM; do
+    for v in R BUCKET ECR_HOST IMAGE WEIGHTS_DIR VLLM_ARGS PORT IDLE_MINUTES KEY_PARAM; do
       printf '%s=%q\n' "$v" "${!v}"
     done
     echo 'REGION=$R'
@@ -89,9 +86,8 @@ done
 started=$(date +%s)
 
 log "Dead-man's switch"
-t="$(date -u -d "+${LIFETIME_HOURS} hours 10 minutes" +%Y-%m-%dT%H:%M:%S)"
-arm_deadman "$ID" "$t"
-echo "AWS terminates ${ID} at ${t} UTC at the latest (the server itself shuts down ${LIFETIME_HOURS} h after boot, or after ${IDLE_MINUTES} idle minutes)."
+renew_deadman "$ID"
+echo "The server shuts itself down after ${IDLE_MINUTES} idle minutes. If it hangs, AWS deletes ${ID} at ${DEADMAN_AT} UTC; the front door pushes that time out while the server is in use."
 echo "The front door forwards to it once vLLM is ready."
 [ "$FOLLOW" = 1 ] || exit 0
 
