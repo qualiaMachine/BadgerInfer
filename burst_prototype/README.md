@@ -50,6 +50,20 @@ refuses nothing.
 | 12,500 output tokens a minute | One key | Only while the model is busy: about 50,000 output tokens this minute, on premises and AWS together | Gets a 429 until the minute ends | Shares the GPUs fairly when there are not enough, including while AWS is starting, unavailable or over its monthly hours |
 | 16 requests in progress on premises | All keys together | Always | Goes to AWS, or waits on premises until AWS is ready | Adds capacity |
 
+What that means in practice:
+
+| Situation | What happens | Limit involved |
+|---|---|---|
+| Five users each run 5 requests at once (25 in progress). AWS is READY | 16 are on premises (8 running, 8 waiting) and 9 go to AWS. Nobody gets a 429 | Burst trigger |
+| Same, but AWS is ASLEEP | All 25 run or wait on premises. AWS launches and takes new overflow about 7 minutes later | Burst trigger |
+| Same, but AWS has no GPU available, or its monthly hours are used up | All 25 run or wait on premises | Burst trigger |
+| One user sends 40 requests at once | 8 run and 32 get a 429. AWS is not involved | 8 requests per key |
+| The model is busy, and one user has produced more than 12,500 output tokens this minute | That user gets 429s until the minute ends. Everyone else is still served, on premises or on AWS | Token share |
+
+Bursting needs no special keys: it happens when several users together
+pass 16 in progress. Either key limit can be raised for a key that needs
+it, such as a batch job (`docs/rate-limits.md`).
+
 The gateway checks the two key limits first, then routes the request:
 
 ```
