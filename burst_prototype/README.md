@@ -77,10 +77,14 @@ small and all from one week in December, which may itself be a
 high-demand period for GPUs (end-of-semester projects, paper deadlines), so
 it says little about availability at other times of year.
 
-The GPU proxy logs every launch and every request it serves, so running on
-demand first shows how often and for how long extra capacity is needed.
-Whether to reserve capacity, and how much, should be decided from that
-record.
+The GPU proxy logs every overflow request with its date and time, whether
+AWS answered it or not. A request AWS could not take is logged with the
+reason: instance still starting, no GPU free on AWS, instance asleep, or
+monthly limit reached. Each failed launch is logged with the zones tried.
+The log is kept in S3 and never trimmed, so it shows how often extra
+capacity was needed and how often the current configuration failed to
+provide it. Whether to reserve capacity, and how much, should be decided
+from that record.
 
 Two limits on what bursting adds: the first 7–10 minutes of a spike are
 served on premises only, because of the cold start, and one instance at
@@ -368,8 +372,9 @@ gateway config stops pointing at it, or overflow hangs until it times out.
 
 - `./frontdoor.sh events`: this month's GPU hours against the cap, then
   the last 30 days (`events 7` for 7): wakes and whether they got a GPU,
-  zones with none, cold starts, GPU hours and cost, and requests answered
-  on AWS or refused (asleep, starting or over the cap).
+  zones with none, cold starts, GPU hours and cost, and overflow requests
+  per day: answered on AWS, or refused and why (starting, no GPU free,
+  asleep or over the cap).
 - `./frontdoor.sh check`: current state, last launch result, and GPU hours
   used and left this month.
 - `./frontdoor.sh logs`: the GPU proxy's program log, including each zone

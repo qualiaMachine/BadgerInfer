@@ -63,6 +63,20 @@ print(f"  requests refused while AWS wasn't ready: {sum(refused.values())}  "
 if ready:
     cs = sorted(e["cold_start_s"] / 60 for e in ready)
     print(f"  cold start (launch to ready): min {cs[0]:.1f}  median {cs[len(cs) // 2]:.1f}  max {cs[-1]:.1f} min")
+by_day = collections.defaultdict(collections.Counter)
+for e in ev:
+    if e["event"] == "forwarded":
+        by_day[time.strftime("%Y-%m-%d", time.gmtime(e["ts"]))]["answered"] += 1
+    elif e["event"] == "refused":
+        by_day[time.strftime("%Y-%m-%d", time.gmtime(e["ts"]))][e["reason"]] += 1
+if by_day:
+    print()
+    print("Overflow requests by day (UTC): answered on AWS, or refused and why")
+    for day in sorted(by_day):
+        c = by_day[day]
+        no = sum(v for k, v in c.items() if k != "answered")
+        why = "  ".join(f"{k}={v}" for k, v in sorted(c.items()) if k != "answered")
+        print(f"  {day}  answered {c['answered']:>6}   refused {no:>6}" + (f"  ({why})" if why else ""))
 print()
 print("Timeline")
 for e in ev:
