@@ -1,4 +1,4 @@
-# Handing Out BadgerInfer Access — Admin Runbook
+# Handing Out BadgerInfer Access
 
 > **Admin doc, not part of the [Cluster Guide](README.md#cluster-guide).**
 > Everything here assumes gateway admin access and cluster-admin
