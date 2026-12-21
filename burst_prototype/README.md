@@ -84,10 +84,10 @@ shows GPU hours and their cost. Everything is in its own AWS account
 **Billing back.** Charge per token: each month, divide the AWS bill by the
 tokens AWS answered, and bill each team its tokens at that rate. The
 gateway's spend logs show which requests AWS answered (their `api_base` is
-the GPU proxy's IP) and for which team. The rate will move a little month
-to month: every start pays about 27 minutes of GPU time whatever it serves,
-so a month of many short bursts costs more per token than a month of a few
-long ones. Not built yet.
+the GPU proxy's IP) and for which team. GPU time spent serving tracks
+tokens; the rest (about 27 minutes per start, starting up and idling before
+shutdown, plus the always-on cost) is spread across the month's tokens by
+the rate. Not built yet.
 
 **Tags.** Billing tags must come from UW–Madison's approved list
 ([KB 72454](https://kb.wisc.edu/72454), case-sensitive). Servers carry
