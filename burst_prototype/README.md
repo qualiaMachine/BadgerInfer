@@ -91,19 +91,46 @@ check` shows the hours used and left this month; `./frontdoor.sh events`
 shows GPU hours and their cost. Everything is in its own AWS account
 (`doit-rci-model-gateway`), so that account's bill is the whole cost.
 
-**Billing back.** Charge per token: each month, divide the AWS bill by the
-tokens AWS answered, and bill each team its tokens at that rate. The
-gateway's spend logs show which requests AWS answered (their `api_base` is
-the GPU proxy's IP) and for which team. GPU time spent serving tracks
-tokens; the rest (about 27 minutes per start, starting up and idling before
-shutdown, plus the $15–20 paid every month) is spread across the month's
-tokens by the rate. Not built yet.
-
 **Tags.** Billing tags must come from UW–Madison's approved list
 ([KB 72454](https://kb.wisc.edu/72454), case-sensitive). Servers carry
 `Project=badgerinfer-burst`, `Role` (`frontdoor` or `gpu`) and `Name`; GPU
 servers also `Model`. Not yet tagged: the GPU servers' disks, the S3
 buckets and the ECR repos.
+
+### Who pays for AWS
+
+Not decided, and nothing is built. The bill is small and limited (at most
+about $230 a month at the current limit), so the first option is not to
+bill it back at all and treat it as a cost of running the service.
+
+If it is split between teams, GPU cost follows the tokens served closely
+enough that a split by tokens is fair in amount. The real choice is whose
+tokens count:
+
+| Split the month's AWS bill by | Who ends up paying | How fair |
+|---|---|---|
+| Tokens AWS answered | Whoever's requests happened to land on AWS | Luck of timing. A light user who sends one request at a busy moment pays; a heavy user whose requests stayed on the pilot doesn't, though they filled it |
+| All `qwen4-35b-a3b` tokens that month | Everyone, by total use | Simplest to explain. Ignores timing: heavy overnight users help pay for daytime peaks they had no part in |
+| Tokens used while a GPU server was running, whichever server answered | Teams active during the busy periods, by how much they used then | Charges only for the hours that cost money, and not by luck. Use at quiet times is free however heavy |
+| Tokens above a team's fair share while the pilot is full | The heavy users who caused the overflow | Closest to "whoever caused it pays". Needs the overflow to be its own model that users call by name, which we ruled out: the AWS server must never be callable directly |
+
+Recommended if it's billed back: the third, split by use during the hours
+AWS was running. It needs no change to the routing. The GPU proxy's event
+log has the start and end of every GPU run, and the gateway's spend logs
+have each team's tokens by time. A small script would combine them each
+month; it isn't written.
+
+Two related rules that work with any of these:
+
+- Whatever is split is the whole AWS bill, so the $15–20 paid every month
+  and the 27 minutes each start costs (starting up, then idling before
+  shutdown) are shared in the same proportions.
+- Charging GPU owners for using more than the GPUs they contributed is a
+  separate rule that can sit on top.
+
+Revisit after a semester of real bursts: the logs will show how often AWS
+ran, what it cost and which teams were active. If the cost is significant
+and a few groups clearly cause it, that's the case for the fourth option.
 
 ## Data handling
 
@@ -184,9 +211,10 @@ actual terms (ask the Public Cloud Team).
    fail to find a GPU, or hit the monthly cap; the budget email only covers
    the total bill. Until that's built, check `./frontdoor.sh events`
    weekly.
-6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
+6. **Decide who pays for AWS** ([options](#who-pays-for-aws)).
+7. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
-7. **Campus network, later.** When the gateway moves to the Research
+8. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions ([step 1](#1-let-the-gateway-in)).
 
@@ -644,8 +672,8 @@ is per region. Not every default subnet gives out public IPs, so
 `start.sh` always asks for one.
 
 Open: how often a GPU is free at busy times; how often AWS reclaims a spot
-server mid-burst; whether reserved capacity is worth it. The billing
-report isn't built.
+server mid-burst; whether reserved capacity is worth it; who pays
+([options](#who-pays-for-aws)).
 
 ## Files
 
