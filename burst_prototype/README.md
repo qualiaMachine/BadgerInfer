@@ -152,9 +152,9 @@ So bursting public data to AWS fits UW's rules as they stand and needs no
 review. Users are told in the usage policy that a request may run on AWS.
 Before the gateway ever accepts Sensitive or Restricted data, bursting would
 need its own Cybersecurity assessment and a high-risk AWS account, or would
-have to be turned off for that data. Not confirmed: whether `doit-rci-model-
-gateway` was requested as a high-risk account, and the BAA's actual terms
-(ask the Public Cloud Team).
+have to be turned off for that data. Not confirmed: whether
+`doit-rci-model-gateway` was requested as a high-risk account, and the BAA's
+actual terms (ask the Public Cloud Team).
 
 ## Before production
 
