@@ -40,7 +40,7 @@ Users cannot reach either AWS instance directly.
 
 ## Routing and autoscaling
 
-The gateway applies the per-key rate limit first, then sends the request to
+The gateway applies the per-key limits first, then sends the request to
 on premises or AWS depending on which has room at that moment.
 
 ```
@@ -48,10 +48,12 @@ on premises or AWS depending on which has room at that moment.
                                  │
                                  ▼
                ┌──────────────────────────────────┐
-               │ Gateway: per-key rate limit      │
-               │ Model past about 50,000 output   │
-               │ tokens this minute, and this key ├── yes ──▶ 429
-               │ past its 12,500?                 │
+               │ Gateway: per-key limits          │
+               │ This key already has 8 requests  │
+               │ in progress? Or the model is     ├── yes ──▶ 429
+               │ past about 50,000 output tokens  │
+               │ this minute and this key past    │
+               │ its 12,500?                      │
                └──────────────────────────────────┘
                                  │ no
                                  ▼
@@ -92,8 +94,8 @@ Whether an AWS GPU instance is READY depends on its state:
 ```
 
 Every number in the diagrams is a setting: 16 is `max_parallel_requests` in
-the gateway configuration, the rate-limit numbers are the model's and each
-key's token limits, and the rest are in `aws/ec2.env`.
+the gateway configuration, the per-key numbers are set on the keys and the
+model (`docs/rate-limits.md`), and the rest are in `aws/ec2.env`.
 
 | Parameter | Current configuration |
 |---|---|
@@ -110,7 +112,7 @@ response in progress on AWS, and the user must retry.
 
 ### Common cases
 
-| Case | Rate limit | Room on premises? | AWS READY? | Where the request goes |
+| Case | Per-key limits | Room on premises? | AWS READY? | Where the request goes |
 |---|---|---|---|---|
 | Light load | Pass | Yes | Not asked | On premises |
 | On premises full, AWS READY | Pass | No | Yes | AWS |
@@ -118,17 +120,20 @@ response in progress on AWS, and the user must retry.
 | On premises full, AWS STARTING | Pass | No | No | On-premises queue |
 | On premises full, no GPU available on AWS | Pass | No | No | On-premises queue. The launch is retried after 5 minutes if overflow continues |
 | On premises full, monthly GPU-hour limit used up | Pass | No | No | On-premises queue for the rest of the month |
-| One key sends 40 requests at once, model otherwise idle | Pass | Yes for 16, no for 24 | Either | 16 on premises. The other 24 on AWS if READY; otherwise the on-premises queue, and they launch a GPU instance |
-| That key continues past about 50,000 tokens in the minute | 429 | Not asked | Not asked | Refused until the minute ends |
-| Model busy, one key past its limit, the others within theirs | 429 for that key, pass for the others | No | Yes | The others on AWS |
+| One key sends 40 requests at once, model otherwise idle | Pass for 8, 429 for 32 | Yes | Not asked | 8 on premises |
+| That key keeps 8 running past about 50,000 tokens in the minute | 429 | Not asked | Not asked | Refused until the minute ends |
+| Model busy, one key past its token share, the others within theirs | 429 for that key, pass for the others | No | Yes | The others on AWS |
+| A key raised to 24 requests in progress sends 24 at once | Pass | Yes for 16, no for 8 | Either | 16 on premises. The other 8 on AWS if READY; otherwise the on-premises queue, and they launch a GPU instance |
 
-A single heavy key can launch a GPU instance but gets little use from it,
-because the rate limit starts near what the on-premises GPUs alone produce.
-A key meant to use AWS for batch work needs a larger token limit.
+One key at the default limits cannot send overflow to AWS: it takes three
+busy keys to pass 16 in progress. A key meant to burst by itself for batch
+work is given a higher request limit, and needs a larger token share to
+keep using AWS once the model is busy.
 
 Overflow to a READY instance was run through the gateway on December 21.
-The other cases follow from the configuration and the GPU proxy's code and
-have not been run through the gateway.
+The per-key limits were checked on a local LiteLLM gateway with simulated
+servers. The other cases follow from the configuration and the GPU proxy's
+code and have not been run through the gateway.
 
 ## Performance and availability
 
@@ -700,18 +705,22 @@ To see what the pilot kept versus AWS, use the gateway's spend logs:
 2. **Run the wake test on the real gateway** (`--rounds 20`, in the
    one-user test). It checks the common case:
    AWS asleep, overflow goes back to the pilot with no errors.
-3. **Switch the real model over** and remove the test model
+3. **Give existing keys the limit of 8 requests in progress**, so one key
+   can't start a burst by itself:
+   `python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply`
+   (leave off `--apply` to see the changes first).
+4. **Switch the real model over** and remove the test model
    (Gateway setup, step 5).
-4. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
+5. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
    arguments or weights change, AWS must change too
    ("Updating to match the pilot"). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
-5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
+6. **Alerts.** Spend is capped, but nobody is told when bursts happen,
    fail to find a GPU, or hit the monthly cap; the budget email only covers
    the total bill. Until that's built, check `./frontdoor.sh events`
    weekly.
-6. **Campus network, later.** When the gateway moves to the Research
+7. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions (Gateway setup, step 1).
 

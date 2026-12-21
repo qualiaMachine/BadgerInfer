@@ -507,8 +507,9 @@ enforce nothing.
 **Per-model limits that only apply when a model is busy are on.** Each
 key gets a share of each rate-limited model (`model_tpm_limit`). It can
 go past the share while the model has spare capacity, and gets 429s only
-once the model is busy. The provisioning script sets the share on new
-keys, and `--set-limits` updates existing ones. How the numbers were
+once the model is busy. Each key is also held to 8 requests in progress
+at once. The provisioning script sets both on new keys, and `--set-limits`
+updates existing ones. How the numbers were
 measured, and how to set them for a new model:
 [Gateway Rate Limits](rate-limits.md).
 

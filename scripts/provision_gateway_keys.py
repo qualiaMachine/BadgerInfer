@@ -43,12 +43,16 @@ Re-running is safe: anyone who already has a key item in the vault is
 skipped, so you can add rows to the roster and re-run to onboard only the
 new people.
 
-To change the per-model rate limits on keys that already exist (the key
-value stays the same, so nobody needs a new one), edit
+To change the limits on keys that already exist (the key value stays the
+same, so nobody needs a new one), edit KEY_MAX_PARALLEL or
 KEY_MODEL_TPM_LIMIT below and run:
 
     python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark'
     python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply
+
+To let some keys run more requests at once than KEY_MAX_PARALLEL:
+
+    python scripts/provision_gateway_keys.py --set-limits 'MLM26-*' --parallel 24 --apply
 
 To limit which models teams can call (new teams get TEAM_MODELS at
 creation; this brings existing teams, and keys with no team, in line):
@@ -79,13 +83,22 @@ DEFAULT_GATEWAY = "https://llm-gw01.doit.wisc.edu"
 DEFAULT_VAULT = "BadgerBrain"
 DEFAULT_MASTER_KEY_REF = "op://BadgerBrain/LITELLM_MASTER_KEY/credential"
 
+# Requests one key may have in progress at once, across every model. More
+# than this get a 429 straight away. Set to the number of requests a model
+# runs at once (--max-num-seqs), so a key working alone loses no speed, and
+# to half of what sends overflow to AWS (16 in progress), so one key can't
+# start a burst by itself. New keys get it at --apply; existing keys get it
+# with --set-limits, and --parallel N gives chosen keys a different number.
+KEY_MAX_PARALLEL = 8
+
 # Each key's share of a rate-limited model, in output tokens per minute.
 # A key can go past its share while the model has spare capacity; once the
 # model is busy, keys over their share get 429s until the minute rolls
-# over. Only models with `tpm` set in the gateway config are limited at
-# all. New keys get these at --apply; existing keys get them with
-# --set-limits. How the numbers were picked, and how to add a model:
-# docs/rate-limits.md
+# over. Only list models that have `tpm` set in the gateway config: on a
+# model without it, the share is a fixed limit and the key is held to it
+# even when the model is idle. New keys get these at --apply; existing keys
+# get them with --set-limits. How the numbers were picked, and how to add a
+# model: docs/rate-limits.md
 KEY_MODEL_TPM_LIMIT = {
     "qwen4-35b-a3b": 12500,   # a quarter of the model's tpm (50000)
 }
@@ -446,6 +459,7 @@ def list_keys(gateway, master_key):
                     "user_id": k.get("user_id") or "",
                     "models": list(k.get("models") or []),
                     "model_tpm_limit": dict(meta.get("model_tpm_limit") or {}),
+                    "max_parallel_requests": k.get("max_parallel_requests"),
                 })
         total_pages = raw.get("total_pages") if isinstance(raw, dict) else None
         if not keys or total_pages is None or page >= int(total_pages):
@@ -454,13 +468,19 @@ def list_keys(gateway, master_key):
     return out
 
 
-def set_key_model_tpm_limit(gateway, master_key, token, limits):
-    """Replace a key's per-model tpm limits. /key/update stores them in the
-    key's metadata and keeps the rest of the metadata as it was. It
-    replaces the whole dict, so pass every model's limit, not just the
-    changed one. Takes the stored (hashed) token, like /key/delete."""
-    api(gateway, master_key, "/key/update",
-        {"key": token, "model_tpm_limit": limits})
+def set_key_limits(gateway, master_key, token, tpm=None, parallel=None):
+    """Set a key's per-model tpm limits and/or how many requests it may
+    have in progress; None leaves that one alone. /key/update stores the
+    tpm limits in the key's metadata and keeps the rest of the metadata as
+    it was. It replaces the whole dict, so pass every model's limit, not
+    just the changed one. Takes the stored (hashed) token, like
+    /key/delete."""
+    payload = {"key": token}
+    if tpm is not None:
+        payload["model_tpm_limit"] = tpm
+    if parallel is not None:
+        payload["max_parallel_requests"] = parallel
+    api(gateway, master_key, "/key/update", payload)
 
 
 def delete_key(gateway, master_key, token):
@@ -509,6 +529,8 @@ def generate_key(gateway, master_key, netid, team_id, rpm, duration, team):
         payload["duration"] = duration
     if KEY_MODEL_TPM_LIMIT:
         payload["model_tpm_limit"] = dict(KEY_MODEL_TPM_LIMIT)
+    if KEY_MAX_PARALLEL:
+        payload["max_parallel_requests"] = KEY_MAX_PARALLEL
     # No "models" field: keys inherit the team's access (TEAM_MODELS).
     r = api(gateway, master_key, "/key/generate", payload)
     key = r.get("key")
@@ -592,17 +614,23 @@ def main():
     p.add_argument("--list", action="store_true",
                    help="print every key alias on the gateway and exit")
     p.add_argument("--set-limits", nargs="*", metavar="PATTERN",
-                   help="give existing keys the per-model limits in "
-                        "KEY_MODEL_TPM_LIMIT, keeping any limits they have "
-                        "for other models. Optional glob patterns pick keys "
-                        "by alias, e.g. 'MLM26-*'; '!PATTERN' leaves keys "
-                        "out, e.g. '!capacity-benchmark'. Default is every "
-                        "key. Only adds models a key has no limit for; "
-                        "add --overwrite to also reset existing values. "
+                   help="give existing keys KEY_MAX_PARALLEL and the "
+                        "per-model limits in KEY_MODEL_TPM_LIMIT, keeping "
+                        "any limits they have for other models. Optional "
+                        "glob patterns pick keys by alias, e.g. 'MLM26-*'; "
+                        "'!PATTERN' leaves keys out, e.g. "
+                        "'!capacity-benchmark'. Default is every key. Only "
+                        "fills in limits a key doesn't have; add "
+                        "--overwrite to also reset existing values. "
                         "Dry run unless --apply.")
+    p.add_argument("--parallel", type=int, metavar="N",
+                   help="with --set-limits, set the picked keys' requests "
+                        "in progress to N instead of KEY_MAX_PARALLEL, "
+                        "replacing what they have. For keys that should be "
+                        "able to send overflow to AWS by themselves")
     p.add_argument("--overwrite", action="store_true",
-                   help="with --set-limits, replace a key's existing limit "
-                        "for a model with the one in KEY_MODEL_TPM_LIMIT; "
+                   help="with --set-limits, replace a key's existing limits "
+                        "with KEY_MAX_PARALLEL and KEY_MODEL_TPM_LIMIT; "
                         "with --set-models, replace a team's existing list")
     p.add_argument("--set-models", nargs="*", metavar="PATTERN",
                    help="give existing teams the model list in TEAM_MODELS "
@@ -660,6 +688,8 @@ def main():
                         "emit share links instead of keys. Requires "
                         "OP_SERVICE_ACCOUNT_TOKEN (see module docstring).")
     args = p.parse_args()
+    if args.parallel is not None and (args.set_limits is None or args.parallel < 1):
+        p.error("--parallel N goes with --set-limits, and N must be at least 1")
 
     if args.example:
         # Prefer the committed template so the two can't drift; the
@@ -813,20 +843,34 @@ def main():
                     # Keep a value someone set on purpose, e.g. a raised
                     # share for an app key; only fill in missing models.
                     new = {**KEY_MODEL_TPM_LIMIT, **k["model_tpm_limit"]}
-                if new != k["model_tpm_limit"]:
-                    changes.append((k, new))
+                # Requests in progress: --parallel sets it; otherwise fill
+                # it in where missing, or reset it with --overwrite.
+                par = k["max_parallel_requests"]
+                if args.parallel is not None:
+                    par = args.parallel
+                elif KEY_MAX_PARALLEL and (args.overwrite or par is None):
+                    par = KEY_MAX_PARALLEL
+                if new != k["model_tpm_limit"] or par != k["max_parallel_requests"]:
+                    changes.append((k, new, par))
             print(f"{len(picked)} key(s) match; {len(changes)} need a change.")
-            for k, new in changes:
-                print(f"  {k['alias']}: {k['model_tpm_limit'] or '(none)'} -> {new}")
+            for k, new, par in changes:
+                if par != k["max_parallel_requests"]:
+                    print(f"  {k['alias']}: requests in progress "
+                          f"{k['max_parallel_requests'] or '(no limit)'} -> {par}")
+                if new != k["model_tpm_limit"]:
+                    print(f"  {k['alias']}: {k['model_tpm_limit'] or '(none)'} -> {new}")
             if not changes:
                 return 0
             if not args.apply:
                 print("\nDry run. Re-run with --apply to update these keys.")
                 return 0
             failed = 0
-            for k, new in changes:
+            for k, new, par in changes:
                 try:
-                    set_key_model_tpm_limit(args.gateway, master_key, k["token"], new)
+                    set_key_limits(
+                        args.gateway, master_key, k["token"],
+                        tpm=new if new != k["model_tpm_limit"] else None,
+                        parallel=par if par != k["max_parallel_requests"] else None)
                     print(f"updated: {k['alias']}")
                 except Fatal as e:
                     failed += 1
@@ -946,6 +990,8 @@ def main():
     for r in todo:
         print(f"  + {r['netid']:<12} team={r['team']:<20} rpm={r.get('rpm_limit') or 'default'}"
               f" duration={r.get('duration') or 'none'}")
+    if todo and KEY_MAX_PARALLEL:
+        print(f"  each with {KEY_MAX_PARALLEL} requests in progress at most")
     if todo and KEY_MODEL_TPM_LIMIT:
         print(f"  each with model_tpm_limit {KEY_MODEL_TPM_LIMIT}")
     if skipped:

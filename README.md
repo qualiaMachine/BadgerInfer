@@ -457,6 +457,7 @@ That shows your key's limits and what it's spent so far.
 | `404 ... Model Group=...` | Model name typo, or it was removed. Re-check `/v1/models` |
 | Timeout on the first call | Cold start — raise your client timeout to 300s and retry |
 | 429 that says *the model is saturated* | The model is busy and your key is over its share for this minute, usually from running several requests in parallel. Wait a minute and retry, or send fewer requests at once. One request at a time stays under the share |
+| 429 that says *max_parallel_requests* | Your key has 8 requests in progress, the most allowed at once. Send at most 8 at a time. The OpenAI SDKs retry these by themselves |
 | Other 429 | Rate limited. Back off and retry; if it's persistent, ask for a higher limit |
 
 Lost your key? Request a replacement through the

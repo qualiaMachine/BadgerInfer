@@ -5,20 +5,35 @@ picked, and how to set them for a new model.
 
 ## How it works
 
-Each key gets a share of each busy model, counted in output tokens per
-minute. While the model has spare capacity, any key can go past its
-share. Once the model is busy, keys over their share get a 429 until the
-minute rolls over, and everyone else keeps their share.
+Each key has two limits.
 
-Two numbers per model, kept in two places:
+**Requests in progress.** A key can have at most 8 requests in progress at
+once, counted across every model. A ninth gets a 429 straight away. A
+request counts until the model has finished it; if the client drops a
+non-streaming request, that is when the model finishes, not when the
+client leaves. The number is the model's `--max-num-seqs`, so a key
+working alone loses no speed: the model runs 8 at once and more would
+only wait. It is also half of the 16 in progress that sends overflow to
+AWS, so one key can't start a burst by itself. It is `max_parallel_requests`
+on the key, set by `scripts/provision_gateway_keys.py` from
+`KEY_MAX_PARALLEL` at the top of the script.
+
+**A share of each busy model**, counted in output tokens per minute. While
+the model has spare capacity, any key can go past its share. Once the
+model is busy, keys over their share get a 429 until the minute rolls
+over, and everyone else keeps their share.
+
+The share takes two numbers per model, kept in two places:
 
 | Number | What it is | Where it lives |
 |---|---|---|
 | Model `tpm` | Output tokens per minute the model sustains with every slot busy. The limiter treats the model as busy past about two-thirds of this | `litellm_params` of the model's block in `config/litellm_config.yaml` (`se-litellm` repo). Changes by merge request |
 | Per-key share | `model_tpm_limit` on each key | Key rows in the gateway database. Set by `scripts/provision_gateway_keys.py`, from `KEY_MODEL_TPM_LIMIT` at the top of the script |
 
-A model with no `tpm` in the config isn't limited at all, whatever the
-keys say. A key with no share for a model isn't limited on it.
+Give keys a share only for models that have `tpm` in the config. On a
+model without it the share is a fixed limit: the key gets 429s past it
+even while the model is idle. A key with no share for a model isn't
+limited on it.
 
 The gateway settings that turn this on are already in the config
 (`dynamic_rate_limiter_v3`, `borrow_idle_capacity: ["key"]`,
@@ -26,7 +41,7 @@ The gateway settings that turn this on are already in the config
 no license. Docs:
 [Dynamic rate limiting](https://docs.litellm.ai/docs/proxy/dynamic_rate_limit).
 
-Current values:
+Current values: 8 requests in progress per key, and
 
 | Model | Model `tpm` | Per-key share | Measured |
 |---|---|---|---|
@@ -100,7 +115,8 @@ $env:LITELLM_MASTER_KEY = op read "op://BadgerBrain/LITELLM_MASTER_KEY/credentia
 python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark'
 ```
 
-That's a dry run: it lists each key and the limits it would get. Then:
+That's a dry run: it lists each key and the limits it would get, the
+8 requests in progress included. Then:
 
 ```powershell
 python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply
@@ -108,13 +124,22 @@ python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --ap
 
 `'!capacity-benchmark'` leaves the benchmark key unlimited, so a later
 benchmark run measures the model, not the limiter. Add patterns to pick
-keys by alias, for example `'MLM26-*'`. It only adds limits for models
-a key doesn't have one for, so a share you raised by hand stays raised.
-To change the share for a model on every key, edit
-`KEY_MODEL_TPM_LIMIT` and add `--overwrite`.
+keys by alias, for example `'MLM26-*'`. It only fills in limits a key
+doesn't have, so one you raised by hand stays raised. To change a limit
+on every key, edit `KEY_MAX_PARALLEL` or `KEY_MODEL_TPM_LIMIT` and add
+`--overwrite`.
 
-App keys, where one key serves everyone using an app, get the same share
-as a person. If an app starts getting 429s, raise that key's share:
+App keys, where one key serves everyone using an app, get the same limits
+as a person. So do keys for batch work that should be able to send
+overflow to AWS by themselves. To let chosen keys run more requests at
+once:
+
+```powershell
+python scripts/provision_gateway_keys.py --set-limits '<alias pattern>' --parallel 24 --apply
+```
+
+If an app starts getting 429s that name the saturated model, raise that
+key's share:
 
 ```powershell
 $body = @{ key_alias = "<app key alias>"; model_tpm_limit = @{ "qwen4-35b-a3b" = 25000 } } | ConvertTo-Json
@@ -127,7 +152,7 @@ Invoke-RestMethod -Method Post -ContentType 'application/json' -Body $body -Uri 
 `model_tpm_limit` replaces the key's whole list, so include every model
 the key has a limit for.
 
-Keys minted after this get the share automatically.
+Keys minted after this get both limits automatically.
 
 ### 5. Check it
 
@@ -139,7 +164,7 @@ and its share, and **Metadata** should still show the key's `team` and
 Or every key at once from PowerShell:
 
 ```powershell
-(Invoke-RestMethod "https://llm-gw01.doit.wisc.edu/key/list?return_full_object=true&size=100" -Headers @{ Authorization = "Bearer $env:LITELLM_MASTER_KEY" }).keys | Select-Object key_alias, @{ n = "qwen4_tpm"; e = { $_.metadata.model_tpm_limit."qwen4-35b-a3b" } } | Sort-Object key_alias | Format-Table -AutoSize
+(Invoke-RestMethod "https://llm-gw01.doit.wisc.edu/key/list?return_full_object=true&size=100" -Headers @{ Authorization = "Bearer $env:LITELLM_MASTER_KEY" }).keys | Select-Object key_alias, max_parallel_requests, @{ n = "qwen4_tpm"; e = { $_.metadata.model_tpm_limit."qwen4-35b-a3b" } } | Sort-Object key_alias | Format-Table -AutoSize
 ```
 
 Or one key in full:
