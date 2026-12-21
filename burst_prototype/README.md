@@ -24,25 +24,28 @@ Contents: [How it works](#how-it-works) ·
 ```
                       ┌──▶ pilot GPUs (on-prem) ─────────── always tried first
 users ──▶ gateway ────┤
-         (LiteLLM)    └──▶ burst proxy (AWS, always on) ──▶ GPU server (AWS, on demand)
+         (LiteLLM)    └──▶ GPU proxy (AWS, always on) ──▶ GPU server (AWS, on demand)
 ```
 
-AWS has two parts. The **GPU server** runs the model, and only exists
-during a burst. The **burst proxy** is a small server that's always on, at a
-fixed address. The gateway only ever talks to the proxy: it passes requests
-on to the GPU server when there is one, and starts one when there isn't.
-(Its scripts are named `frontdoor`.)
+AWS has two parts:
+
+- The **GPU server** runs the model. It only exists during a burst.
+- The **GPU proxy** is a small, always-on server in front of the GPU
+  server, at a fixed address. The gateway never talks to the GPU server
+  directly, only to the GPU proxy, which forwards each request to the GPU
+  server if one is running, and launches one when overflow keeps arriving
+  and none is. (Its scripts are named `frontdoor`.)
 
 1. **Pilot first.** The pilot takes up to 16 requests at a time (8 being
    worked on, 8 waiting briefly). Outside a spike, that's every request.
 2. **Overflow to AWS.** While the pilot already has 16, the gateway sends
-   each new request to the burst proxy instead. If earlier overflow already
+   each new request to the GPU proxy instead. If earlier overflow already
    started a GPU server and it's finished starting up, it answers.
 3. **Otherwise back to the pilot.** If the GPU server is asleep, starting,
-   or AWS had none free, the proxy says "not ready" in well under a
+   or AWS had none free, the GPU proxy says "not ready" in well under a
    second and the request waits in the pilot's queue, as it does today.
-4. **Waking.** Three "not ready" requests within 2 minutes make the proxy
-   launch a GPU server. It's ready about 7 minutes later; from then on
+4. **Waking.** Three "not ready" requests within 2 minutes make the GPU
+   proxy launch a GPU server. It's ready about 7 minutes later; from then on
    overflow is answered on AWS.
 5. **Sleeping.** After 20 minutes with no requests, the GPU server deletes
    itself.
@@ -54,7 +57,7 @@ the pilot. The first 7–10 minutes of a spike aren't helped. On days AWS has
 no GPU free, nothing changes from today.
 
 Users can't call AWS directly. It has no model name of its own, only extra
-entries under `qwen4-35b-a3b`; the burst proxy only lets in the gateway's IP
+entries under `qwen4-35b-a3b`; the GPU proxy only lets in the gateway's IP
 and needs an API key only the gateway has. Fairness between keys stays with
 the gateway's existing per-key rate limiter.
 
@@ -64,7 +67,7 @@ the gateway's existing per-key rate limiter.
 |---|---|
 | GPU server, while running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
-| Always on: burst proxy, fixed IP, weights and image in 3 regions | About $15–20/month |
+| Always on: GPU proxy, fixed IP, weights and image in 3 regions | About $15–20/month |
 | **Most in a month** | **About $150–230**: the 40-hour GPU cap plus the always-on cost |
 
 A start that finds no GPU costs nothing. The cap is set in `ec2/ec2.env`
@@ -76,9 +79,9 @@ GPU hours and their cost. Everything is in its own AWS account
 **Billing back.** AWS cost isn't proportional to tokens, because of the
 fixed cost and the per-start overhead. One workable split: fixed cost as
 service overhead, and each burst's GPU cost divided by each team's share of
-the tokens AWS answered during it. The burst proxy's log gives each burst's
+the tokens AWS answered during it. The GPU proxy's log gives each burst's
 start and end; the gateway's spend logs show which requests AWS answered
-(their `api_base` is the burst proxy's IP). Not built yet.
+(their `api_base` is the GPU proxy's IP). Not built yet.
 
 **Tags.** Billing tags must come from UW–Madison's approved list
 ([KB 72454](https://kb.wisc.edu/72454), case-sensitive). Servers carry
@@ -104,7 +107,7 @@ buckets and the ECR repos.
 5. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
 6. **Campus network, later.** When the gateway moves to the Research
-   Backbone Network, its traffic to the burst proxy needs ACL entries in
+   Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions ([step 1](#1-let-the-gateway-in)).
 
 Limits that production doesn't fix:
@@ -112,7 +115,7 @@ Limits that production doesn't fix:
 - **LiteLLM upgrades can change routing.** `se-litellm` builds from
   `main-stable`; this was checked on 1.113.4 and 1.114.0. Not pinned on
   purpose while it's a pilot: a routing change can't overspend, because the
-  cap lives in the burst proxy.
+  cap lives in the GPU proxy.
 - **GPUs aren't guaranteed.** This GPU type is scarce: most launch attempts
   in Dec 2026 found none free. Each start tries 3 sizes in 3 regions, on
   demand then spot. For known busy weeks, reserved capacity is the fix
@@ -130,7 +133,7 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 ### What keeps it from running up a bill
 
 - **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU server hours per
-  calendar month (40, about $135–210). Before each launch the burst proxy
+  calendar month (40, about $135–210). Before each launch the GPU proxy
   adds up this month's hours from its own log; once they're used up it
   launches nothing more until the next month, and overflow stays on the
   pilot. A server launched near the cap only gets the hours left, so the
@@ -142,7 +145,7 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
   server hangs.
 - Shuts down nightly at 2:00 Central.
 - Shutting down deletes the server and its disk. Only one runs at a time.
-- The burst proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
+- The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
   tagged as this project's.
 - Budget email, if set up with `sagemaker/00_budget.sh`.
 
@@ -175,13 +178,13 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 4. **GPU quota.** **Service Quotas > Amazon EC2 > Running On-Demand G and VT
    instances**, and **All G and VT Spot Instance Requests**, at least 32
    vCPUs each (the largest size, `g7e.8xlarge`) in every region.
-5. **Setup and burst proxy:**
+5. **Setup and GPU proxy:**
    ```bash
    cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh && ./frontdoor.sh up && ./frontdoor.sh check
    ```
    `setup.sh` makes the roles, fixed IP, certificate, firewalls and API key,
    and checks weights, image and quota per region (fix anything marked
-   MISSING). `frontdoor.sh up` launches the burst proxy (about 2 min).
+   MISSING). `frontdoor.sh up` launches the GPU proxy (about 2 min).
    `"gpu": null, "ready": false` is the normal resting state.
 
 Re-run `./setup.sh && ./frontdoor.sh update` after changing `ec2.env` or
@@ -203,12 +206,12 @@ GPU shows `"gpu": null` and the reason in `last_launch_result`. Then:
 ./frontdoor.sh selftest && ./test.sh && ./test.sh long
 ```
 
-`selftest` calls through the burst proxy like the gateway does and should
+`selftest` calls through the GPU proxy like the gateway does and should
 say `200 ... answered by AWS`. `test.sh` calls vLLM directly and prints
 tokens/s (Dec 17: 135 short, 154 long, close to the pilot).
 
 To stop: `./stop.sh`, or leave it to delete itself after 20 idle minutes.
-`./frontdoor.sh down` also removes the burst proxy; only do that after the
+`./frontdoor.sh down` also removes the GPU proxy; only do that after the
 gateway config stops pointing at it, or overflow hangs until it times out.
 
 ### Day to day
@@ -218,7 +221,7 @@ gateway config stops pointing at it, or overflow hangs until it times out.
   requests answered on AWS or refused while it was asleep, starting or over the cap.
 - `./frontdoor.sh check`: current state, last launch result, and GPU hours
   used and left this month.
-- `./frontdoor.sh logs`: the burst proxy's log, including each zone tried.
+- `./frontdoor.sh logs`: the GPU proxy's log, including each zone tried.
 - `./logs.sh`: the GPU server's boot log, vLLM log and GPU memory.
 - `./status.sh`: what's running and when it gets deleted.
 
@@ -243,7 +246,7 @@ If the gateway sends overflow but `events` shows no refusals, check
 cd ~/BadgerInfer/burst_prototype/ec2 && for r in $(grep '^REGIONS=' ec2.env | cut -d'"' -f2); do aws ssm delete-parameter --region $r --name /badgerinfer-burst/vllm-api-key; done; ./setup.sh && ./frontdoor.sh update
 ```
 
-That makes a new key in every region and restarts the burst proxy with it.
+That makes a new key in every region and restarts the GPU proxy with it.
 A running GPU server keeps the old key until it stops (`./stop.sh`). Then
 update `BURST_VLLM_API_KEY` in `se-litellm` and re-run its `deploy:vm` job.
 Do both close together: until they match, overflow gets a `401`, and
@@ -266,7 +269,7 @@ weights are there.
 
 ### 1. Let the gateway in
 
-The burst proxy's firewall needs the gateway's **outbound** IP, the address
+The GPU proxy's firewall needs the gateway's **outbound** IP, the address
 its requests come from (`curl -s https://ifconfig.me` on the gateway VM, or
 ask the service team). In CloudShell:
 
@@ -279,7 +282,7 @@ not in this repo.
 
 When the gateway moves to the Research Backbone Network (not yet, Dec
 2026), the RBN's stateless ACLs need both directions from Network Services:
-gateway → burst proxy IP on TCP 443, and burst proxy IP from TCP source port
+gateway → GPU proxy IP on TCP 443, and GPU proxy IP from TCP source port
 443 → gateway.
 
 ### 2. Certificate and key in `se-litellm`
@@ -308,10 +311,10 @@ Three entries share the model name and are tried in `order`:
       tpm: 50000
       order: 1
       max_parallel_requests: 16
-  - model_name: qwen4-35b-a3b        # 2. AWS, through the burst proxy
+  - model_name: qwen4-35b-a3b        # 2. AWS, through the GPU proxy
     litellm_params:
       model: hosted_vllm/qwen4-35b-a3b
-      api_base: https://<burst proxy IP>/v1
+      api_base: https://<GPU proxy IP>/v1
       api_key: os.environ/BURST_VLLM_API_KEY
       ssl_verify: /app/burst-frontdoor-cert.pem
       tpm: 25000
@@ -338,7 +341,7 @@ Why these numbers:
   sharing starts near what the pilot alone can do (about 54,000). Counting
   it in full would let heavy users crowd out light ones until AWS is up.
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
-  `ssl_verify`, so it would reject the burst proxy's certificate. Same API
+  `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
   underneath; checked to send and return the same thing (image inputs not
   checked).
 - **No separate model name with fallbacks:** a key can only fall back to a
@@ -362,7 +365,7 @@ With AWS up (see [Testing](#testing)), and within 20 minutes of `READY`,
 from PowerShell on campus or GlobalProtect with your own gateway key:
 
 ```powershell
-$env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <burst proxy IP>
+$env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <GPU proxy IP>
 ```
 
 It sends 4 requests at once and labels who answered. Expected, and the
@@ -379,11 +382,11 @@ Add `order: 1` and `max_parallel_requests: 16` to the existing
 `qwen4-35b-a3b` entry, and add entries 2 and 3. Merge. Keys and users don't
 change anything.
 
-To turn bursting off, delete entry 2. Don't take the burst proxy down while
+To turn bursting off, delete entry 2. Don't take the GPU proxy down while
 the config points at it: requests would hang until they time out.
 
 To see what the pilot kept versus AWS, use the gateway's spend logs:
-`api_base` is the burst proxy's IP when AWS answered.
+`api_base` is the GPU proxy's IP when AWS answered.
 
 ## What was tried
 
@@ -428,8 +431,8 @@ server mid-burst; whether reserved capacity is worth it; the billing split.
 |---|---|
 | `ec2/ec2.env` | Settings: regions, instance types, vLLM image and args, timers, wake rules |
 | `ec2/setup.sh` | Roles, firewalls, fixed IP, certificate, API key; checks prerequisites |
-| `ec2/frontdoor.sh` | Burst proxy: `up`, `update`, `check`, `wake`, `selftest`, `events`, `logs`, `cert`, `down` |
-| `ec2/frontdoor.py`, `frontdoor_events.py`, `frontdoor_userdata.sh` | Run on the burst proxy |
+| `ec2/frontdoor.sh` | GPU proxy: `up`, `update`, `check`, `wake`, `selftest`, `events`, `logs`, `cert`, `down` |
+| `ec2/frontdoor.py`, `frontdoor_events.py`, `frontdoor_userdata.sh` | Run on the GPU proxy |
 | `ec2/start.sh`, `userdata.sh` | Launch the GPU server (every zone, size, market) and set it up |
 | `ec2/stop.sh`, `extend.sh`, `status.sh`, `logs.sh`, `test.sh` | Stop, extend, inspect and test the GPU server |
 | `ec2/destroy.sh` | Removes everything `ec2/` created |
