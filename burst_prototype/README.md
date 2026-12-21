@@ -35,8 +35,8 @@ requests on to the GPU server when there is one.
 1. **Pilot first.** The pilot takes up to 16 requests at a time (8 being
    worked on, 8 waiting briefly). Outside a spike, that's every request.
 2. **Overflow to AWS.** While the pilot already has 16, the gateway sends
-   each new request to the front door instead. If the GPU server is
-   running, it answers.
+   each new request to the front door instead. If earlier overflow already
+   started a GPU server and it's finished starting up, it answers.
 3. **Otherwise back to the pilot.** If the GPU server is asleep, starting,
    or AWS had none free, the front door says "not ready" in well under a
    second and the request waits in the pilot's queue, as it does today.
