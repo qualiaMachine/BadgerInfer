@@ -2,11 +2,9 @@
 
 When the pilot's GPUs are full, the gateway sends the extra requests for
 `qwen4-35b-a3b` to a GPU server in AWS running the same model, weights and
-vLLM settings. The AWS server only exists while it's needed and deletes
-itself when idle, so we pay by the hour of use, plus about $20 a month for
-the parts that stay in AWS all the time. We set our own limit on GPU time,
-currently 40 hours a month, so the most it can cost is about $230 a month.
-The limit is one setting and can be raised or lowered.
+vLLM settings. The server exists only while it's needed. It costs
+$3.36–5.27 per GPU hour plus about $20 a month, and a setting caps the GPU
+hours: 40 a month for now, so at most about $230.
 
 **Status (Dec 21, 2026): works, not in production.** Tested end to end on
 the real gateway with a hidden test model: overflow was answered on AWS.
@@ -32,15 +30,12 @@ users ──▶ gateway ────┤
                                                      arrives; deletes itself after 20 idle min
 ```
 
-AWS has two parts, in the order a request reaches them:
+AWS has two parts:
 
-- The **GPU proxy** is a tiny, always-on server at a fixed address. It has
-  no GPU and costs about $10 a month. The gateway only ever talks to the
-  GPU proxy, which decides when to launch a GPU server and forwards
-  requests to it once it's up. (Its scripts are named `frontdoor`.)
-- The **GPU server** runs the model and costs $3.36–5.27 an hour, only
-  while it exists. The GPU proxy launches it when overflow arrives, and it
-  deletes itself after 20 minutes with no requests.
+- The **GPU proxy** is a tiny always-on server at a fixed address, with no
+  GPU. The gateway only ever talks to it. It decides when to launch a GPU
+  server and forwards requests to it. (Its scripts are named `frontdoor`.)
+- The **GPU server** runs the model.
 
 What happens to each request:
 
@@ -80,16 +75,14 @@ the gateway's existing per-key rate limiter.
 | GPU server, only while one is running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
 | Paid every month, even if nothing bursts | About $15–20: the GPU proxy and its fixed IP (about $10), plus storing the model files and vLLM image in 3 regions (about $5–10) |
-| **Most in a month, at our current limit** | **About $150–230**: 40 GPU hours ($135–210) plus the $15–20 above |
+| **Most in a month at 40 GPU hours** | **About $150–230**: 40 GPU hours ($135–210) plus the $15–20 above |
 
-The 40-hour limit is ours, not AWS's: it's `MAX_GPU_HOURS_MONTH` in
-`aws/ec2.env`, enforced by the GPU proxy
-([how](#what-keeps-it-from-running-up-a-bill)). Raise or lower it and the
-monthly maximum moves with it, about $35–55 for every 10 hours; 0 removes
-the limit. A start that finds no GPU costs nothing. `./frontdoor.sh
-check` shows the hours used and left this month; `./frontdoor.sh events`
-shows GPU hours and their cost. Everything is in its own AWS account
-(`doit-rci-model-gateway`), so that account's bill is the whole cost.
+The 40 hours is `MAX_GPU_HOURS_MONTH` in `aws/ec2.env`
+([details](#what-keeps-it-from-running-up-a-bill)); every 10 hours more
+adds about $35–55. A start that finds no GPU costs nothing.
+`./frontdoor.sh check` shows the hours used and left this month, and
+`./frontdoor.sh events` the GPU hours and cost. Nothing else runs in this
+AWS account (`doit-rci-model-gateway`), so its bill is the whole cost.
 
 **Tags.** Billing tags must come from UW–Madison's approved list
 ([KB 72454](https://kb.wisc.edu/72454), case-sensitive). Servers carry
@@ -99,60 +92,45 @@ buckets and the ECR repos.
 
 ### Who pays for AWS
 
-Not decided, and nothing is built. It has to be billed back: demand is
-effectively unlimited, and during the first BadgerInfer buildout the campus
-side will have only a few GPU nodes and is expected to be short of
-capacity. AWS will carry real load, and the GPU-hour limit will be set well
-above the 40 hours used for testing. Every 100 GPU hours a month is about
-$340–530.
+Not decided; nothing is built. It has to be billed back: demand is
+effectively unlimited and the first BadgerInfer buildout has only a few GPU
+nodes, so AWS will carry real load and the cap will go well above 40
+hours. 100 GPU hours is about $340–530.
 
-GPU cost follows the tokens served closely enough that a split by tokens is
-fair in amount. Two things have to be chosen: whose tokens count, and how
-owning nodes changes a team's share.
+GPU cost tracks tokens served, so a split by tokens is fair in amount.
+What's left to choose is whose tokens count, and how owning nodes changes a
+team's share.
 
-**Whose tokens count:**
-
-| Split the month's AWS bill by | Who ends up paying | How fair |
+| Split the month's AWS bill by | Who pays | How fair |
 |---|---|---|
-| Tokens AWS answered | Whoever's requests happened to land on AWS | Luck of timing. A light user who sends one request at a busy moment pays; a heavy user whose requests stayed on the pilot doesn't, though they filled it |
-| All `qwen4-35b-a3b` tokens that month | Everyone, by total use | Simplest to explain. Ignores timing: heavy overnight users help pay for daytime peaks they had no part in |
-| Tokens used while a GPU server was running, whichever server answered | Teams active during the busy periods, by how much they used then | Charges only for the hours that cost money, and not by luck. Use at quiet times is free however heavy |
-| Tokens above a team's fair share while the pilot is full | The heavy users who caused the overflow | Closest to "whoever caused it pays". Needs the overflow to be its own model that users call by name, which we ruled out: the AWS server must never be callable directly |
-| Opt-in: only teams that fund bursting get it, and the bill is split among them by one of the rows above | Only teams that asked for it | Nobody pays for something they didn't ask for, and it fits a best-effort service: everyone else waits on the campus GPUs as today. Needs routing by team, which isn't built; today every key overflows to AWS |
+| Tokens AWS answered | Whoever's requests landed on AWS | Luck of timing: one request at a busy moment pays, while a heavy user who filled the pilot doesn't |
+| All `qwen4-35b-a3b` tokens that month | Everyone, by total use | Simplest. Ignores timing: heavy overnight users pay for daytime peaks |
+| Tokens used while a GPU server was running, whichever server answered | Teams active in busy periods, by their use then | Charges only for the hours that cost money. Quiet-time use is free |
+| Tokens above a team's fair share while the pilot is full | The heavy users who caused the overflow | Closest to "whoever caused it pays". Needs overflow to be a model users call by name, which is ruled out |
+| Opt-in: only teams that fund bursting get it; split among them by a row above | Only teams that asked for it | Nobody pays for what they didn't ask for; everyone else waits as today. Needs routing by team (not built) |
 
-Recommended: the third, use during the hours AWS was running. It needs no
-change to the routing, and the data exists: the GPU proxy's event log has
-the start and end of every GPU run, and the gateway's spend logs have each
-team's tokens by time. If bursting becomes opt-in, the same split applies
-among the teams that opted in.
+Recommended: the third. It needs no routing change, and both inputs exist:
+the GPU proxy's event log (start and end of every GPU run) and the
+gateway's spend logs (each team's tokens by time).
 
-**Weighting by nodes owned.** A team that owns campus nodes has already
-paid for capacity, so it should be charged only for use beyond what its own
-nodes provide. For each period AWS was running:
+**Weighting by nodes owned.** A team that owns campus nodes is charged only
+for use beyond what its nodes provide. For each period AWS was running:
 
-1. A team's allowance is its share of the campus nodes times the tokens
-   the campus GPUs served in that period. A team with no nodes has none.
-2. Its chargeable use is its tokens in that period minus its allowance,
-   and never below zero.
-3. The period's AWS cost is split in proportion to chargeable use.
+1. Allowance: the team's share of the campus nodes, times the tokens the
+   campus GPUs served. No nodes, no allowance.
+2. Chargeable use: the team's tokens minus its allowance, not below zero.
+3. The period's AWS cost is split by chargeable use.
 
-Example: in one period the campus GPUs serve 10M tokens and AWS 4M. Team A
-owns half the nodes and uses 6M, so 5M is covered and 1M is chargeable.
-Team B owns none and uses 6M, all chargeable. Team C owns a quarter and
-uses 2M, under its 2.5M allowance, so nothing is chargeable. A pays one
-seventh of that period's cost and B six sevenths.
+Example: the campus GPUs serve 10M tokens and AWS 4M. Team A owns half the
+nodes and uses 6M: 1M chargeable. Team B owns none and uses 6M: all
+chargeable. Team C owns a quarter and uses 2M: none chargeable. A pays one
+seventh, B six sevenths.
 
 Still to decide: who gets the allowance for centrally funded nodes (nobody,
-or every team equally), and whether an owner's unused allowance carries
-over between periods.
+or every team equally), and whether unused allowance carries over.
 
-What gets split is the whole AWS bill, so the $15–20 paid every month and
-the 27 minutes each start costs (starting up, then idling before shutdown)
-are shared in the same proportions. A small monthly script would do all of
-this from the two logs; it isn't written.
-
-Revisit after a semester of real bursts: the logs will show how often AWS
-ran, what it cost and which teams were active.
+The split covers the whole AWS bill, including the $15–20 a month and each
+start's overhead. The monthly script to compute it isn't written.
 
 ## Data handling
 
@@ -255,13 +233,10 @@ Limits that production doesn't fix:
   answering: its 4-hour limit (shorter when the monthly cap is nearly used
   up), the 2 a.m. shutdown, and AWS reclaiming a spot server. That user
   sees a broken answer and has to retry. Not fixed yet.
-- **Built for spikes, and one GPU at most.** Only one GPU server runs at a
-  time. It serves 8 requests at once, like the pilot, so AWS can about
-  double what this model handles and no more; anything beyond that still
-  waits. And if the campus GPUs are full most of the day, the GPU server
-  runs most of the day: about $2,450 a month around the clock at $3.36/h.
-  For a standing shortage, running several servers (not built) and
-  reserved capacity are the things to look at.
+- **One GPU server at a time.** It serves 8 requests at once, like the
+  pilot, so AWS can about double this model's capacity; the rest still
+  waits. Running around the clock it costs about $2,450 a month. A standing
+  shortage needs several servers (not built) or reserved capacity.
 - **Larger models need multi-GPU servers**, and an 8-GPU `g7e` needs 192
   vCPUs of GPU quota per region, not the 32 set up for this model.
 
@@ -280,9 +255,9 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
   launches nothing more until the next month, and overflow stays on the
   pilot. The log is copied to S3 every minute, so the count survives
   rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
-  the log back. A server launched near the cap only gets the hours left, so the
-  cap is overshot by an hour at most. To change it, edit `aws/ec2.env`, then
-  `./setup.sh && ./frontdoor.sh update`.
+  the log back. A server launched near the cap only gets the hours left,
+  so the cap is overshot by an hour at most. To change it, edit
+  `aws/ec2.env`, then `./setup.sh && ./frontdoor.sh update`.
 - Deletes itself after 20 minutes with no requests. A server whose vLLM
   never starts is deleted too, after about 50 minutes.
 - Deletes itself 4 hours after boot regardless (`./extend.sh 2` pushes that
@@ -533,8 +508,8 @@ The gateway needs two things before the GPU proxy will talk to it:
 
 ### 3. The config
 
-This is the change that actually sends overflow to AWS. The model gets
-three entries with the same name, and the gateway tries them in `order`:
+This config sends overflow to AWS. The model gets three entries with the
+same name, and the gateway tries them in `order`:
 the pilot until it has 16 requests running, then AWS, then the pilot again
 if AWS can't take it:
 
