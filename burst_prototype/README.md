@@ -18,8 +18,8 @@ A monthly GPU-hour limit caps the total.
 
 On-demand GPUs are not guaranteed, but using them first shows how much
 extra capacity BadgerInfer actually needs. Reserving AWS capacity can be
-decided later from that record. The one decision needed before production
-is which billing model to use for charging the cost back.
+decided later from that record. Before production, we still need to choose
+a billing model for charging the cost back.
 
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
