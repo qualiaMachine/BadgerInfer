@@ -15,7 +15,7 @@ don't need any of this. They start from the
 | [Usage Policy](usage-policy.md) | The interim policy users agree to |
 | [B300 capacity simulation](../capacity_sim/b300/SIM_README.md) | Simulated requests per DGX B300 node for Qwen and DeepSeek (NVIDIA AIConfigurator, renamed AISimulate), with every setting, script and raw output. The numbers behind the capacity slide in the ACORC deck |
 | [Pilot capacity benchmark](../capacity_bench/pilot/BENCH_README.md) | Measures how many requests at once the pilot models serve, with the same request types as the B300 simulation, and writes a full report per run |
-| [Cloud bursting to AWS](../burst_prototype/README.md) | Prototype for sending `qwen4-35b-a3b` overflow to AWS: architecture, measurements, costs, cost recovery options, data handling and production readiness. Setup and operations: [aws/README.md](../burst_prototype/aws/README.md) |
+| [Cloud bursting to AWS](../burst_prototype/README.md) | Prototype for sending `qwen4-35b-a3b` overflow to AWS: architecture, measurements, costs, cost recovery options, data handling and production readiness. Setup and operations are in the same doc |
 
 ## Cluster guide
 
