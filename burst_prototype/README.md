@@ -8,19 +8,6 @@ weights, and inference configuration.
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
 
-Design and findings: [Architecture](#architecture) ·
-[Routing and autoscaling](#routing-and-autoscaling) ·
-[Performance and availability](#performance-and-availability) ·
-[AWS costs](#aws-costs) · [Cost recovery](#cost-recovery) ·
-[Data handling](#data-handling) ·
-[Options evaluated](#aws-deployment-options-evaluated) ·
-[Production readiness](#production-readiness)
-
-Setup and operations: [Running the AWS side](#running-the-aws-side) ·
-[Gateway setup](#gateway-setup) ·
-[Going to production](#going-to-production) ·
-[Operational notes](#operational-notes)
-
 ## Architecture
 
 ```
