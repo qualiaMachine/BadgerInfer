@@ -110,18 +110,7 @@ sequences wait in its queue.
 An instance in use is not shut down. Only a Spot reclaim cuts off a
 response in progress on AWS, and the user must retry.
 
-### Common cases
-
-A request within its key's limits goes where there is room:
-
-| On premises | AWS | The request |
-|---|---|---|
-| Has room | | Runs on premises |
-| Full | READY | Runs on AWS |
-| Full | ASLEEP | Waits on premises. The third one within 2 minutes launches a GPU instance |
-| Full | STARTING | Waits on premises |
-| Full | No GPU available | Waits on premises. The launch is retried after 5 minutes if overflow continues |
-| Full | Monthly GPU-hour limit used up | Waits on premises for the rest of the month |
+### Per-key limits
 
 A request over one of its key's limits gets a 429, wherever there is room:
 
@@ -129,7 +118,7 @@ A request over one of its key's limits gets a 429, wherever there is room:
 |---|---|
 | Sends 40 requests at once | 8 run and 32 get a 429 |
 | Is past its token share while the model is busy | 429 until the minute ends. Other keys are not affected |
-| Was raised to 24 requests in progress and sends 24 | All pass. 16 go on premises and 8 overflow, as in the table above |
+| Was raised to 24 requests in progress and sends 24 | All pass. 16 go on premises and 8 overflow to AWS |
 
 One key at the default limits cannot overflow to AWS: it takes three busy
 keys to pass 16 in progress. A key meant to burst by itself for batch work
