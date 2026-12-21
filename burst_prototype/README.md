@@ -12,7 +12,7 @@ The AWS instance is rented on demand, with no reservation or commitment for
 now. It is launched when overflow arrives, is ready about 7 minutes later, and
 shuts down after 20 idle minutes. Until it is ready, or when AWS has no GPU
 free, requests wait in the on-premises queue as they do today. It costs
-$3.36–5.27 per GPU hour while running, plus about $20 a month for the
+$3.36–5.27 per GPU hour while running, plus $15–20 a month for the
 always-on GPU proxy and for storing the model files and vLLM image in AWS.
 A monthly GPU-hour limit caps the total.
 
@@ -139,7 +139,7 @@ Measurements from December 15–21, 2026.
 
 | Metric | On-premises | AWS |
 |---|---|---|
-| Single-request generation throughput | Comparable | 135–154 tok/s |
+| Single-request generation throughput | About 160 tok/s | 135–154 tok/s |
 | Time to first token, through the gateway | ~0.3 s | 0.8–1.6 s |
 | Concurrent sequences | 8 | 8 |
 
@@ -161,9 +161,9 @@ capacity was needed and how often the current configuration failed to
 provide it. Whether to reserve capacity, and how much, should be decided
 from that record.
 
-Two limits on what bursting adds: the first 7–10 minutes of a spike are
-served on premises only, because of the cold start, and each instance adds
-the capacity of one on-premises GPU, up to `MAX_GPU_INSTANCES`.
+Bursting adds nothing for the first 7–10 minutes of a spike, because of
+the cold start. After that each instance adds the capacity of one
+on-premises GPU, up to `MAX_GPU_INSTANCES`.
 
 ## AWS costs
 
@@ -289,6 +289,11 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [x] Implement overflow routing through LiteLLM.
 - [x] Validate AWS inference through the BadgerInfer gateway.
 - [x] Implement GPU-hour accounting and spending controls.
+- [x] Let responses in progress finish before an instance shuts down
+      (Spot reclaims excepted).
+- [x] Support more than one GPU instance (`MAX_GPU_INSTANCES`, set to 1).
+- [ ] Test with two real GPU instances.
+- [ ] Apply the limit of 8 requests in progress to existing keys.
 - [ ] Validate cold-start fallback, the rate limit with one heavy key, and
       credential rotation on the production gateway.
 - [ ] Enable overflow routing for production `qwen4-35b-a3b` traffic.
@@ -296,10 +301,6 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Implement operational alerts.
 - [ ] Choose a billing model and write the monthly report that applies it.
 - [ ] Add group-level burst controls.
-- [x] Let responses in progress finish before an instance shuts down
-      (Spot reclaims excepted).
-- [x] Support more than one GPU instance (`MAX_GPU_INSTANCES`, set to 1).
-- [ ] Test with two real GPU instances.
 - [ ] Automate model updates, so a new generalist model is rolled out to
       the on-premises deployment, the AWS copy and the gateway
       configuration together.
@@ -318,21 +319,22 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 ### What keeps it from running up a bill
 
 - **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU server hours per
-  calendar month (40, about $135–210). Before each launch the GPU proxy
-  adds up this month's hours from its event log; once they're used up it
-  launches nothing more and sends nothing more to AWS until the next
-  month; overflow stays on the pilot. The log is copied to S3 every minute, so the count survives
+  calendar month (40). The GPU proxy adds up this month's hours from its
+  event log; once they're used up it launches nothing more and sends
+  nothing more to AWS until the next month, and overflow stays on the
+  pilot. A server running at that point finishes the requests it has and
+  shuts down idle, so the cap is overshot by those requests plus 20
+  minutes. The log is copied to S3 every minute, so the count survives
   rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
-  the log back. A server running when the hours run out finishes the
-  requests it has and shuts down idle, so the cap is overshot by those
-  requests plus 20 minutes. To change it, edit
-  `aws/ec2.env`, then `./setup.sh && ./frontdoor.sh update`.
-- Deletes itself after 20 minutes with no requests. A server whose vLLM
-  never starts is deleted too, after about 50 minutes.
+  the log back. To change the cap, edit `aws/ec2.env`, then
+  `./setup.sh && ./frontdoor.sh update`.
+- A GPU server deletes itself, disk included, after 20 minutes with no
+  requests. One whose vLLM never starts is deleted too, after about 50
+  minutes.
 - If a server hangs and can't shut itself down, an AWS schedule deletes it
   within `DEADMAN_MINUTES` (60). The GPU proxy pushes that time out while
   the server is healthy and getting requests, so one in use is not deleted.
-- Shutting down deletes the server and its disk. At most `MAX_GPU_INSTANCES` run at a time (1 unless changed).
+- At most `MAX_GPU_INSTANCES` servers run at a time (1 unless changed).
 - The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
   tagged as this project's.
 - Budget email at 50% and 100% of `BUDGET_USD` (setup step 2). AWS billing
@@ -461,7 +463,7 @@ gateway config stops pointing at it, or overflow hangs until it times out.
 - `./frontdoor.sh logs`: the GPU proxy's program log, including each zone
   tried. It's only on the proxy and is lost if the proxy is rebuilt.
 - `./logs.sh`: the GPU server's boot log, vLLM log and GPU memory.
-- `./status.sh`: what's running and when it gets deleted.
+- `./status.sh`: what's running, and when AWS would delete each server if it hung.
 
 Where the events are kept: one file for all regions, since the one GPU
 proxy does every launch and records the region and zone on each line. The
@@ -681,8 +683,8 @@ team.
 
 This turns bursting on for everyone who uses `qwen4-35b-a3b`. Add
 `order: 1` and `max_parallel_requests: 16` to the existing
-`qwen4-35b-a3b` entry, and add entries 2 and 3. Users and their keys need
-no changes.
+`qwen4-35b-a3b` entry, and add entries 2 and 3. Users don't need new
+keys.
 
 To turn bursting off, delete entry 2. Don't take the GPU proxy down while
 the config points at it: requests would hang until they time out.
