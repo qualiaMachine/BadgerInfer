@@ -148,12 +148,13 @@ What UW allows in a UW AWS account, from the Public Cloud KB:
   vendor. It does not make this account, the gateway or BadgerInfer
   approved for HIPAA data.
 
-So bursting public data to AWS fits UW's rules as they stand. Before the
-gateway ever accepts Sensitive or Restricted data, bursting would need its
-own Cybersecurity assessment and a high-risk AWS account, or would have to
-be turned off for that data. Not confirmed: whether
-`doit-rci-model-gateway` was requested as a high-risk account, and the
-BAA's actual terms (ask the Public Cloud Team).
+So bursting public data to AWS fits UW's rules as they stand and needs no
+review. Users are told in the usage policy that a request may run on AWS.
+Before the gateway ever accepts Sensitive or Restricted data, bursting would
+need its own Cybersecurity assessment and a high-risk AWS account, or would
+have to be turned off for that data. Not confirmed: whether `doit-rci-model-
+gateway` was requested as a high-risk account, and the BAA's actual terms
+(ask the Public Cloud Team).
 
 ## Before production
 
@@ -174,16 +175,13 @@ BAA's actual terms (ask the Public Cloud Team).
    ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
-5. **Tell Cybersecurity.** The gateway's cybersecurity review should cover
-   bursting ([Data handling](#data-handling)). Users are already told: the
-   [usage policy](../docs/usage-policy.md) says requests may run on AWS.
-6. **Alerts.** Spend is capped, but nobody is told when bursts happen,
+5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
    fail to find a GPU, or hit the monthly cap; the budget email only covers
    the total bill. Until that's built, check `./frontdoor.sh events`
    weekly.
-7. **Decide who runs the AWS side:** quotas, key rotation, image updates,
+6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
-8. **Campus network, later.** When the gateway moves to the Research
+7. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions ([step 1](#1-let-the-gateway-in)).
 
