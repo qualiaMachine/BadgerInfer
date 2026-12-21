@@ -179,16 +179,18 @@ Each launch tries the cheapest size first, and on-demand before Spot: Spot
 costs less, but AWS can reclaim it mid-response.
 
 Monthly GPU usage is capped by `MAX_GPU_HOURS_MONTH` in `aws/ec2.env`.
+What different limits would cost:
 
 | Monthly GPU hours | Estimated monthly cost |
 |---|---|
-| 40 (current setting) | $149–231 |
+| 40 (test setting) | $149–231 |
 | 100 | $350–550 |
-| 730 (continuous) | $2,470–3,870 |
+| 730 (one instance running all month) | $2,470–3,870 |
 
 Includes $15–20/month in standing costs. Excludes Spot discounts and minor
-charges such as data transfer. The current 40-hour limit is an initial
-testing configuration, not a proposed production budget.
+charges such as data transfer. These are price examples, not proposed
+limits. The right limit is not known yet and should be set from the
+overflow demand measured once bursting is on.
 
 Cost controls are idle shutdown, a monthly GPU-hour limit, and AWS Budget
 alerts.
