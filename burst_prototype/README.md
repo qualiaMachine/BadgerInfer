@@ -9,7 +9,7 @@ weights, and inference configuration.
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
 
 Setup, operations and gateway configuration are in
-[aws/RUNBOOK.md](aws/RUNBOOK.md).
+[aws/README.md](aws/README.md).
 
 ## Architecture
 
@@ -97,7 +97,7 @@ testing configuration, not a proposed production budget.
 
 Cost controls include automatic instance termination, maximum instance
 lifetime, a monthly GPU-hour limit, and AWS Budget alerts
-([details](aws/RUNBOOK.md#what-keeps-it-from-running-up-a-bill)).
+([details](aws/README.md#what-keeps-it-from-running-up-a-bill)).
 
 Instances carry UW–Madison's approved cost allocation tags
 ([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
@@ -223,8 +223,8 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Evaluate scaling beyond a single GPU instance.
 - [ ] Establish operational responsibilities.
 
-Steps for the unchecked validation and routing items are in the
-[runbook](aws/RUNBOOK.md#going-to-production).
+Steps for the unchecked validation and routing items are in
+[aws/README.md](aws/README.md#going-to-production).
 
 ## Repository structure
 
@@ -233,7 +233,7 @@ burst_prototype/
 ├── README.md
 ├── burst_test.py        overflow test through the gateway
 └── aws/
-    ├── RUNBOOK.md       setup, operations, gateway configuration
+    ├── README.md        setup, operations, gateway configuration
     ├── ec2.env          settings
     ├── budget.sh, storage.sh, creds.sh, setup.sh    one-time setup
     ├── frontdoor.sh, frontdoor.py, ...              GPU proxy

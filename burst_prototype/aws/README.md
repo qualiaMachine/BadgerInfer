@@ -1,4 +1,4 @@
-# Cloud bursting to AWS: runbook
+# Cloud bursting to AWS: setup and operations
 
 Setup, operations and gateway configuration for the prototype described in
 the [README](../README.md).
