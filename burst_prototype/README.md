@@ -3,9 +3,10 @@
 When the pilot's GPUs are full, the gateway sends the extra requests for
 `qwen4-35b-a3b` to a GPU server in AWS running the same model, weights and
 vLLM settings. The AWS server only exists while it's needed and deletes
-itself when idle, so we pay by the hour of use, plus about $20 a month to
-keep it ready. GPU time is capped at 40 hours a month, so the most it can
-cost is about $230 a month.
+itself when idle, so we pay by the hour of use, plus about $20 a month for
+the parts that stay in AWS all the time. We set our own limit on GPU time,
+currently 40 hours a month, so the most it can cost is about $230 a month.
+The limit is one setting and can be raised or lowered.
 
 **Status (Dec 21, 2026): works, not in production.** Tested end to end on
 the real gateway with a hidden test model: overflow was answered on AWS.
@@ -76,13 +77,16 @@ the gateway's existing per-key rate limiter.
 
 | What | Cost |
 |---|---|
-| GPU server, while running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
+| GPU server, only while one is running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
-| Always on: GPU proxy, fixed IP, weights and image in 3 regions | About $15–20/month |
-| **Most in a month** | **About $150–230**: the 40-hour GPU cap plus the always-on cost |
+| Paid every month, even if nothing bursts | About $15–20: the GPU proxy and its fixed IP (about $10), plus storing the model files and vLLM image in 3 regions (about $5–10) |
+| **Most in a month, at our current limit** | **About $150–230**: 40 GPU hours ($135–210) plus the $15–20 above |
 
-A start that finds no GPU costs nothing. The cap is set in `ec2/ec2.env`
-([monthly cap](#what-keeps-it-from-running-up-a-bill)). `./frontdoor.sh
+The 40-hour limit is ours, not AWS's: it's `MAX_GPU_HOURS_MONTH` in
+`ec2/ec2.env`, enforced by the GPU proxy
+([how](#what-keeps-it-from-running-up-a-bill)). Raise or lower it and the
+monthly maximum moves with it, about $35–55 for every 10 hours; 0 removes
+the limit. A start that finds no GPU costs nothing. `./frontdoor.sh
 check` shows the hours used and left this month; `./frontdoor.sh events`
 shows GPU hours and their cost. Everything is in its own AWS account
 (`doit-rci-model-gateway`), so that account's bill is the whole cost.
@@ -92,8 +96,8 @@ tokens AWS answered, and bill each team its tokens at that rate. The
 gateway's spend logs show which requests AWS answered (their `api_base` is
 the GPU proxy's IP) and for which team. GPU time spent serving tracks
 tokens; the rest (about 27 minutes per start, starting up and idling before
-shutdown, plus the always-on cost) is spread across the month's tokens by
-the rate. Not built yet.
+shutdown, plus the $15–20 paid every month) is spread across the month's
+tokens by the rate. Not built yet.
 
 **Tags.** Billing tags must come from UW–Madison's approved list
 ([KB 72454](https://kb.wisc.edu/72454), case-sensitive). Servers carry
