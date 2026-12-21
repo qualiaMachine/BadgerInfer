@@ -99,9 +99,10 @@ buckets and the ECR repos.
 
 ### Who pays for AWS
 
-Not decided, and nothing is built. The bill is small and limited (at most
-about $230 a month at the current limit), so the first option is not to
-bill it back at all and treat it as a cost of running the service.
+Not decided, and nothing is built. The first option is not to bill it back
+at all and treat it as a cost of running the service. That works while the
+GPU-hour limit is low; 40 hours is a starting value, and the more it's
+raised, the more a fair split matters.
 
 If it is split between teams, GPU cost follows the tokens served closely
 enough that a split by tokens is fair in amount. The real choice is whose
