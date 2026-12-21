@@ -27,11 +27,16 @@ users ──▶ gateway ────┤
          (LiteLLM)    └──▶ front door (AWS, always on) ──▶ GPU server (AWS, on demand)
 ```
 
-1. **Pilot first.** While the pilot has fewer than 16 requests in flight,
-   it takes every request.
-2. **Then AWS.** At 16, the gateway sends the next request to the **front
-   door**, a tiny always-on AWS server with a fixed IP. If the GPU server is
-   up, the front door passes the request through.
+AWS has two parts. The **GPU server** runs the model, and only exists
+during a burst. The **front door** is a small server that's always on, at a
+fixed address. The gateway only ever talks to the front door, which hands
+requests on to the GPU server when there is one.
+
+1. **Pilot first.** The pilot takes up to 16 requests at a time (8 being
+   worked on, 8 waiting briefly). Outside a spike, that's every request.
+2. **Overflow to AWS.** While the pilot already has 16, the gateway sends
+   each new request to the front door instead. If the GPU server is
+   running, it answers.
 3. **Otherwise back to the pilot.** If the GPU server is asleep, starting,
    or AWS had none free, the front door says "not ready" in well under a
    second and the request waits in the pilot's queue, as it does today.
