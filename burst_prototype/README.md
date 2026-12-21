@@ -135,14 +135,14 @@ These approaches are not mutually exclusive. For example, opt-in bursting
 could be combined with usage-based billing and adjustments for hardware
 ownership.
 
-Cost allocation should also account for the on-premises capacity each unit
-contributes, for example by charging a unit only for its usage beyond its
-share of on-premises capacity during burst periods.
+On premises, each unit is expected to have first priority on its own GPUs
+and to lend and borrow unused capacity. Cost allocation should follow that,
+for example by charging a unit only for its usage beyond its own share of
+on-premises capacity during burst periods.
 
 Outstanding decisions include:
 
 - Allocation of centrally funded GPU capacity.
-- Sharing of unused capacity between units.
 - Accounting for models with different inference costs.
 - Team-level burst eligibility and spending limits.
 
