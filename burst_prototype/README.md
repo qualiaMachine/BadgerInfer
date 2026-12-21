@@ -402,19 +402,62 @@ The model's weights are 47 GB (NVFP4), so it needs a single GPU over 48 GB
 smaller GPUs. AWS had to serve the *same* model, so answers don't depend on
 which server responds.
 
-| Option | Outcome |
-|---|---|
-| **EC2 server launched on demand** | **Chosen.** Works through the real gateway. GPUs scarce; 7 min cold start |
-| SageMaker scale-to-zero | Abandoned: never got a GPU big enough in 7 attempts over two regions and two accounts (each failure took 15–20 min to report). Also a 60 s per-request limit, 20–30 min cold starts, and the gateway would have needed AWS credentials |
-| Reserved capacity | Not tried. Guaranteed GPUs, paid whether used or not. Worth pricing (Capacity Blocks) for known crunch weeks |
-| Bedrock Custom Model Import | Ruled out: no Qwen4 architecture, no quantized weights, 128K context max |
-| Bedrock's hosted models | Ruled out: different models |
+### EC2 server, launched on demand: chosen
 
-Capacity, Dec 15–21: SageMaker got only small GPUs. EC2 got a `g7e` on 5 of
-10 launch attempts, each trying every zone; the other 5 found none
-anywhere. The last three successes were all in us-west-2d. A single small
-L40S came up within minutes on two accounts, so it's scarcity, not the
-account. There's no AWS API for on-demand capacity; launching is the only
+Our own scripts launch a plain EC2 GPU server, load the weights and start
+vLLM; the GPU proxy decides when. It works through the real gateway.
+
+Why it found GPUs when SageMaker didn't:
+
+- **More places to look, fast.** An EC2 launch that finds no capacity fails
+  in seconds, so each wake tries every zone in 3 regions, 3 server sizes,
+  on demand and then spot: up to 60 tries in about 6 minutes. A SageMaker
+  endpoint asks one region per attempt and takes 15–20 minutes to say no,
+  so you get a few tries an hour.
+- **Spot.** EC2 can fall back to spot, AWS's spare capacity, which is often
+  free when on demand isn't. SageMaker inference endpoints can't use spot.
+- **A separate pool.** SageMaker runs on capacity AWS keeps apart from
+  EC2's. AWS doesn't publish sizes, but EC2 found a `g7e` the day after
+  SageMaker had failed in the same region.
+
+Downsides: we run the servers ourselves (the GPU proxy, certificate,
+firewall, image updates), each wake takes 7 minutes, and the GPUs are still
+scarce: half the launch attempts found none anywhere.
+
+### SageMaker scale-to-zero: abandoned
+
+AWS's managed option: an endpoint that shrinks to zero servers when idle
+and starts one on the first request. It looked like the least work, but:
+
+- It never got a GPU big enough for this model: 7 attempts over two regions
+  and two accounts, each failing after 15–20 minutes. Only a small L40S,
+  too small, came up.
+- Each request has a hard 60-second limit, which long reasoning answers
+  exceed.
+- Every wake takes 20–30 minutes: a new server plus a 47 GB download.
+- The gateway would need AWS credentials. The UW organization blocks IAM
+  users and role sessions last an hour, so that needs IAM Roles Anywhere or
+  an exception from the UW AWS team.
+
+### Reserved capacity: not tried
+
+AWS will guarantee GPUs (On-Demand Capacity Reservations, or Capacity
+Blocks booked for set dates), but you pay whether they're used or not.
+Worth pricing for known crunch weeks such as finals, not as the default.
+
+### Bedrock: ruled out
+
+Bedrock's own models are different models (Qwen3, GPT-OSS). Its Custom
+Model Import doesn't support the Qwen4 architecture or quantized weights,
+and stops at 128K context.
+
+### Capacity and measurements
+
+Capacity, Dec 15–21: EC2 got a `g7e` on 5 of 10 launch attempts, each
+trying every zone; the other 5 found none anywhere. The last three
+successes were all in us-west-2d. A small L40S came up within minutes on
+two different accounts while `g7e` failed on both, so it's scarcity, not
+our account. There's no AWS API for on-demand capacity; launching is the only
 real test (`./frontdoor.sh wake` costs nothing if none is free).
 
 Measured on EC2: cold start 7 min (boot 0.5, weights from S3 and image in
