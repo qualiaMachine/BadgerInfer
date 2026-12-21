@@ -235,9 +235,8 @@ cents).
    start and idle tail. One option: fixed costs as service overhead, and
    each burst's GPU cost split by each team's share of the tokens AWS
    served in it (front door `events` gives the windows; the gateway's
-   spend logs give who was served on AWS). Not built. Tagging must use
-   UW–Madison's pre-approved cost allocation tags (activated centrally, not
-   in this account); the prototype tags only its instances and fixed IP,
-   with its own `Project` tag, which isn't one of them. To do: add the UW
-   tags to every billed resource (instances, their disks, the fixed IP, S3
-   buckets, ECR repos).
+   spend logs give who was served on AWS). Not built. Cost tags must be
+   UW–Madison's pre-approved cost allocation tags; `Project` is one, and
+   the prototype already sets `Project=badgerinfer-burst` on its instances
+   and fixed IP. To do: also tag the instances' disks, the S3 buckets and
+   the ECR repos.

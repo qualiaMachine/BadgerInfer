@@ -308,9 +308,10 @@ nothing behind it hang until they time out before moving on to `order: 3`.
     pilot's `api_base`. The front door's `refused` count says how many
     there were.
 - **The cost in AWS terms:** **AWS Billing > Cost Explorer** for the burst
-  account (it holds nothing else). Breaking it down by tag needs UW–Madison's
-  pre-approved cost allocation tags on the resources; the prototype's own
-  `Project` tag isn't one of them (see FINDINGS open question 9).
+  account (it holds nothing else), grouped by the `Project` tag
+  (`badgerinfer-burst`), one of UW–Madison's pre-approved cost allocation
+  tags. Only the instances and the fixed IP carry it so far (see FINDINGS
+  open question 9).
 
 ## Not done yet
 
