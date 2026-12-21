@@ -78,7 +78,7 @@ buckets and the ECR repos.
 
 ## Before production
 
-1. **Rotate the API key.** The test key was shown in a chat transcript
+1. **Fresh API key for production.** Replace the one used in testing
    ([Rotating the API key](#rotating-the-api-key)).
 2. **Switch the real model over** and remove the test model
    ([Production](#5-production)).
