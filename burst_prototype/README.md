@@ -8,8 +8,8 @@ to a GPU instance in AWS running the same model, weights and vLLM
 configuration, so users call the same endpoint and get the same model
 either way.
 
-The AWS instance is rented on demand, with no reservation or commitment. It
-is launched when overflow arrives, is ready about 7 minutes later, and
+The AWS instance is rented on demand, with no reservation or commitment for
+now. It is launched when overflow arrives, is ready about 7 minutes later, and
 shuts down after 20 idle minutes. Until it is ready, or when AWS has no GPU
 free, requests wait in the on-premises queue as they do today. It costs
 $3.36–5.27 per GPU hour while running, plus about $20 a month for the
