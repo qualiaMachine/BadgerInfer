@@ -531,7 +531,7 @@ touched:
    `model_name: qwen4-35b-a3b-burst-test`, with
    `access_groups: ["burst-test"]` instead of `general` (so ordinary users
    can't see it) and `max_parallel_requests: 1` (so just two requests at
-   once are enough to overflow). Merge.
+   once are enough to overflow).
 2. Give your own team the `burst-test` group, so your key can call it
    (admin keys with `all-proxy-models` already can):
    ```powershell
@@ -556,8 +556,8 @@ team.
 
 This turns bursting on for everyone who uses `qwen4-35b-a3b`. Add
 `order: 1` and `max_parallel_requests: 16` to the existing
-`qwen4-35b-a3b` entry, and add entries 2 and 3. Merge. Keys and users don't
-change anything.
+`qwen4-35b-a3b` entry, and add entries 2 and 3. Users and their keys need
+no changes.
 
 To turn bursting off, delete entry 2. Don't take the GPU proxy down while
 the config points at it: requests would hang until they time out.
