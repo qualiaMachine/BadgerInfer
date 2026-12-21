@@ -52,15 +52,19 @@ What happens to each request:
    second and the request waits in the pilot's queue, as it does today.
 4. **Waking.** Three "not ready" requests within 2 minutes make the GPU
    proxy launch a GPU server. It's ready about 7 minutes later; from then on
-   overflow is answered on AWS.
+   overflow is answered on AWS. If AWS has no GPU free, it waits 5 minutes
+   before trying again.
 5. **Sleeping.** After 20 minutes with no requests, the GPU server deletes
    itself.
 
 What users notice: during a spike, fewer long waits once AWS is up. AWS
 answers start about 1 s later than the pilot's (extra network hops) and
-stream at a similar speed. No new errors: anything AWS can't take waits for
-the pilot. The first 7–10 minutes of a spike aren't helped. On days AWS has
-no GPU free, nothing changes from today.
+stream at a similar speed. Anything AWS can't take waits for the pilot, so
+users see no new errors, with one exception: an answer in progress on AWS
+is cut off if the GPU server is deleted mid-answer (see the limits under
+[Before production](#before-production)). The first 7–10 minutes of a
+spike aren't helped. On days AWS has no GPU free, nothing changes from
+today.
 
 Users can't call AWS directly. It has no model name of its own, only extra
 entries under `qwen4-35b-a3b`; the GPU proxy only lets in the gateway's IP
@@ -100,10 +104,11 @@ buckets and the ECR repos.
 
 1. **Fresh API key for production.** Replace the one used in testing
    ([Rotating the API key](#rotating-the-api-key)). Before updating
-   GitLab, run the [one-user test](#4-test-with-one-user): if all 4
-   answers are `pilot` `200`, a key mismatch falls back to the pilot
-   safely; a `401` means users would see errors during any future
-   rotation.
+   GitLab, run `burst_test.py` from the
+   [one-user test](#4-test-with-one-user); no GPU server is needed, because
+   the GPU proxy checks the key first. If all 4 answers are `pilot` `200`,
+   a key mismatch falls back to the pilot safely. A `401` means users would
+   see errors during any future rotation.
 2. **Run the wake test on the real gateway** (`--rounds 20`, in the
    [one-user test](#4-test-with-one-user)). It checks the common case:
    AWS asleep, overflow goes back to the pilot with no errors.
@@ -115,9 +120,9 @@ buckets and the ECR repos.
    checks this; if they drift, answers differ depending on which server
    responds.
 5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
-   fail to find a GPU, or hit the monthly cap. At minimum, set up the
-   budget email (`sagemaker/00_budget.sh`) and check `./frontdoor.sh
-   events` weekly.
+   fail to find a GPU, or hit the monthly cap; the budget email only covers
+   the total bill. Until that's built, check `./frontdoor.sh events`
+   weekly.
 6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
 7. **Campus network, later.** When the gateway moves to the Research
@@ -134,6 +139,11 @@ Limits that production doesn't fix:
   launch attempts found none free anywhere. Each start tries 3 sizes in 3
   regions, on demand then spot. For known busy weeks, reserved capacity is
   the fix ([What was tried](#what-was-tried)).
+- **Answers on AWS can be cut off.** The idle shutdown never interrupts a
+  request, but three things delete the GPU server even while it's
+  answering: its 4-hour limit (shorter when the monthly cap is nearly used
+  up), the 2 a.m. shutdown, and AWS reclaiming a spot server. That user
+  sees a broken answer and has to retry. Not fixed yet.
 - **Larger models need multi-GPU servers**, and an 8-GPU `g7e` needs 192
   vCPUs of GPU quota per region, not the 32 set up for this model.
 
@@ -153,7 +163,8 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
   pilot. A server launched near the cap only gets the hours left, so the
   cap is overshot by an hour at most. To change it, edit `ec2/ec2.env`, then
   `./setup.sh && ./frontdoor.sh update`.
-- Deletes itself after 20 idle minutes (a broken start counts as idle).
+- Deletes itself after 20 minutes with no requests. A server whose vLLM
+  never starts is deleted too, after about 50 minutes.
 - Deletes itself 4 hours after boot regardless (`./extend.sh 2` pushes that
   to 2 hours from now); an AWS schedule deletes it 10 minutes later if the
   server hangs.
@@ -161,7 +172,8 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 - Shutting down deletes the server and its disk. Only one runs at a time.
 - The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
   tagged as this project's.
-- Budget email, if set up with `sagemaker/00_budget.sh`.
+- Budget email at 50% and 100% of `BUDGET_USD` (setup step 2). AWS billing
+  data lags by hours, so it's a warning, not a stop.
 
 ### One-time setup
 
@@ -186,18 +198,21 @@ What these steps build, and why:
    ```
    Edit `burst.env`: `REGION` is the region being set up (start with
    `us-east-2`), `ALERT_EMAIL` gets the budget alerts.
-2. **Budget alert, storage and image** (once per region, changing `REGION`
-   each time):
+2. **Budget alert, storage and image**, for the first region:
    ```bash
    ./00_budget.sh && ./01_iam.sh && ./02_image.sh
    ```
-   - `00_budget.sh` emails `ALERT_EMAIL` when the month's AWS bill passes
-     `BUDGET_USD` (in `burst.env`). It warns; it doesn't stop anything (the monthly GPU-hour
-     cap does that).
+   - `00_budget.sh` (once per account) emails `ALERT_EMAIL` when the
+     month's AWS bill passes 50% and 100% of `BUDGET_USD` in `burst.env`
+     ($100 unless changed). It warns; it doesn't stop anything (the monthly
+     GPU-hour cap does that).
    - `01_iam.sh` makes the S3 bucket that will hold the model files and the
      ECR repository (AWS's container image store) that will hold vLLM.
    - `02_image.sh` copies the pilot's exact vLLM image into that ECR
      repository.
+
+   Each further region needs its own bucket and image but not the budget:
+   see [Adding a region](#adding-a-region).
 3. **Copy the model files** from the cluster's shared-models storage, so AWS
    serves the same files as the pilot. The copy runs on the cluster, since
    that's where the files are, using short-lived AWS credentials:
@@ -224,9 +239,10 @@ What these steps build, and why:
    cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh && ./frontdoor.sh up && ./frontdoor.sh check
    ```
    `setup.sh` creates:
-   - **Two permission roles.** The GPU server may read the model files and
-     image and nothing else. The GPU proxy may start and stop GPU servers
-     tagged for this project and nothing else.
+   - **Permission roles.** The GPU server may only read the model files,
+     the image and the API key. The GPU proxy may only launch the GPU sizes
+     listed in `ec2.env`, tagged as this project's. A third role lets an
+     AWS schedule delete a server that hangs.
    - **A fixed IP** for the GPU proxy, so the gateway config never changes.
    - **A certificate** for the GPU proxy. The gateway keeps a copy and
      checks it on every connection, so it knows it's talking to our proxy.
@@ -262,9 +278,9 @@ GPU shows `"gpu": null` and the reason in `last_launch_result`. Then:
 ```
 
 `selftest` calls through the GPU proxy like the gateway does and should
-say `200 ... answered by AWS`. `test.sh` calls vLLM directly and prints
-tokens/s, which should be close to the pilot's (see
-[measurements](#capacity-and-measurements)).
+say `200 ... answered by AWS`. `test.sh` calls vLLM on the GPU server
+itself, skipping the GPU proxy, and prints tokens/s, which should be close
+to the pilot's (see [measurements](#capacity-and-measurements)).
 
 To stop: `./stop.sh`, or leave it to delete itself after 20 idle minutes.
 `./frontdoor.sh down` also removes the GPU proxy; only do that after the
@@ -443,18 +459,15 @@ touched:
    once are enough to overflow). Merge.
 2. Give your own team the `burst-test` group, so your key can call it
    (admin keys with `all-proxy-models` already can):
-
-```powershell
-python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply
-```
-
+   ```powershell
+   python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply
+   ```
 3. Start a GPU server (see [Testing](#testing)). Within 20 minutes of
    `READY`, before it shuts itself down, run from PowerShell on campus or
    GlobalProtect with your own gateway key:
-
-```powershell
-$env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <GPU proxy IP>
-```
+   ```powershell
+   $env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <GPU proxy IP>
+   ```
 
 It sends 4 requests at once and labels who answered. Expected, and the
 Dec 21 result: 1 `pilot` and 3 `AWS`, all `200`. With `--rounds 20 --every
@@ -493,7 +506,7 @@ Why it found GPUs when SageMaker didn't:
 
 - **More places to look, fast.** An EC2 launch that finds no capacity fails
   in seconds, so each wake tries every zone in 3 regions, 3 server sizes,
-  on demand and then spot: up to 60 tries in about 6 minutes. A SageMaker
+  on demand and then spot: dozens of tries in a few minutes. A SageMaker
   endpoint asks one region per attempt and takes 15–20 minutes to say no,
   so you get a few tries an hour.
 - **Spot.** EC2 can fall back to spot, AWS's spare capacity, which is often
@@ -552,7 +565,8 @@ is per region. Not every default subnet gives out public IPs, so
 `start.sh` always asks for one.
 
 Open: how often a GPU is free at busy times; how often AWS reclaims a spot
-server mid-burst; whether reserved capacity is worth it; the billing split.
+server mid-burst; whether reserved capacity is worth it. The billing
+report isn't built.
 
 ## Files
 
