@@ -40,24 +40,96 @@ Users cannot reach either AWS instance directly.
 
 ## Routing and autoscaling
 
+The gateway applies the per-key rate limit first, then sends the request to
+on premises or AWS depending on which has room at that moment.
+
+```
+                      request for qwen4-35b-a3b
+                                 │
+                                 ▼
+               ┌──────────────────────────────────┐
+               │ Gateway: per-key rate limit      │
+               │ Model past about 50,000 output   │
+               │ tokens this minute, and this key ├── yes ──▶ 429
+               │ past its 12,500?                 │
+               └──────────────────────────────────┘
+                                 │ no
+                                 ▼
+               ┌──────────────────────────────────┐
+               │ Gateway: fewer than 16 requests  │
+               │ in progress on premises?         │
+               └──────────────────────────────────┘
+                    │ yes                  │ no
+                    ▼                      ▼
+        ┌──────────────────┐    ┌──────────────────────────┐
+        │ On-premises GPUs │    │ GPU proxy: is an AWS GPU │
+        │ answer           │    │ instance READY?          │
+        └──────────────────┘    └──────────────────────────┘
+                    ▲                │ yes            │ no
+                    │                ▼                ▼
+                    │   ┌──────────────────┐   ┌─────────────────────┐
+                    │   │ AWS GPU instance │   │ Proxy refuses at    │
+                    │   │ answers          │   │ once and counts the │
+                    │   └──────────────────┘   │ request (A)         │
+                    │                          └─────────────────────┘
+                    │                                    │
+                    └──── gateway sends it on premises ──┘
+                          with no limit, where it waits
+                          in the queue
+```
+
+Whether an AWS GPU instance is READY depends on its state:
+
+```
+            (A) 3 refused requests
+                within 2 minutes           got a GPU            about 7 min
+  ASLEEP ───────────────────────▶ LAUNCHING ─────────▶ STARTING ───────────▶ READY
+    ▲  ▲                              │                                        │
+    │  └── none available: no ────────┘                                        │
+    │      retry for 5 minutes                                                 │
+    │                                                                          │
+    └─── 20 minutes with no requests, the 4-hour limit, or 2:00 a.m. Central ──┘
+```
+
+Every number in the diagrams is a setting: 16 is `max_parallel_requests` in
+the gateway configuration, the rate-limit numbers are the model's and each
+key's token limits, and the rest are in `aws/ec2.env`.
+
 | Parameter | Current configuration |
 |---|---|
-| Overflow threshold | 16 concurrent on-premises requests |
-| Scale-up trigger | 3 overflow requests within 2 minutes |
-| Cold start | Approximately 7 minutes |
-| Retry after a failed launch | 5 minutes |
-| Idle shutdown | 20 minutes |
-| Maximum instance lifetime | 4 hours; all instances stop nightly at 2:00 Central |
 | Capacity | Up to `MAX_GPU_INSTANCES` GPU instances, 8 concurrent sequences each. Currently 1 |
 | Additional instance | Launched when every running instance has 8 requests in progress and 3 more arrive within 2 minutes |
 | AWS regions | Ohio, Oregon, N. Virginia |
 
-Requests that cannot be served by AWS, including during GPU provisioning or
-capacity shortages, return to the on-premises queue.
+The gateway sets no limit on requests to AWS. Once an instance is READY,
+every request beyond the 16 goes to it, and those beyond its 8 concurrent
+sequences wait in its queue.
 
 Idle shutdown never interrupts a request. The lifetime limit, the nightly
 shutdown and Spot reclaims do: a response in progress on AWS is cut off and
 the user must retry.
+
+### Common cases
+
+| Case | Rate limit | Room on premises? | AWS READY? | Where the request goes |
+|---|---|---|---|---|
+| Light load | Pass | Yes | Not asked | On premises |
+| On premises full, AWS READY | Pass | No | Yes | AWS |
+| On premises full, AWS ASLEEP | Pass | No | No | On-premises queue. The third such request within 2 minutes launches a GPU instance |
+| On premises full, AWS STARTING | Pass | No | No | On-premises queue |
+| On premises full, no GPU available on AWS | Pass | No | No | On-premises queue. The launch is retried after 5 minutes if overflow continues |
+| On premises full, monthly GPU-hour limit used up | Pass | No | No | On-premises queue for the rest of the month |
+| One key sends 40 requests at once, model otherwise idle | Pass | Yes for 16, no for 24 | Either | 16 on premises. The other 24 on AWS if READY; otherwise the on-premises queue, and they launch a GPU instance |
+| That key continues past about 50,000 tokens in the minute | 429 | Not asked | Not asked | Refused until the minute ends |
+| Model busy, one key past its limit, the others within theirs | 429 for that key, pass for the others | No | Yes | The others on AWS |
+
+A single heavy key can launch a GPU instance but gets little use from it,
+because the rate limit starts near what the on-premises GPUs alone produce.
+A key meant to use AWS for batch work needs a larger token limit.
+
+Overflow to a READY instance was run through the gateway on December 21.
+The other cases follow from the configuration and the GPU proxy's code and
+have not been run through the gateway.
 
 ## Performance and availability
 
@@ -216,8 +288,8 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [x] Implement overflow routing through LiteLLM.
 - [x] Validate AWS inference through the BadgerInfer gateway.
 - [x] Implement GPU-hour accounting and spending controls.
-- [ ] Validate cold-start fallback and credential rotation on the
-      production gateway.
+- [ ] Validate cold-start fallback, the rate limit with one heavy key, and
+      credential rotation on the production gateway.
 - [ ] Enable overflow routing for production `qwen4-35b-a3b` traffic.
 - [ ] Detect drift between the on-premises and AWS model configuration.
 - [ ] Implement operational alerts.
