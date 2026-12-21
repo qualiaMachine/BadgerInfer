@@ -23,7 +23,9 @@ users ──▶ gateway ────┤
 
 The gateway prioritizes on-premises inference and uses AWS as additional
 serving capacity. Users continue to access the model through the same API
-endpoint and cannot address the AWS instance directly.
+endpoint and cannot address the AWS instance directly. Offering additional
+cloud-hosted models by name is a separate use of AWS
+([below](#direct-access-to-cloud-hosted-models)).
 
 A lightweight EC2 instance, the GPU proxy (its scripts are named
 `frontdoor`), manages GPU provisioning and proxies requests to the AWS vLLM
@@ -188,6 +190,20 @@ an account requested as high-risk
 | SageMaker scale-to-zero | Unable to provision a suitable GPU in seven attempts across two regions and two accounts. Each attempt covers one region, takes 15–20 minutes to fail, and cannot use Spot. A 60-second request limit, 20–30 minute cold starts and the need for AWS credentials on the gateway were additional concerns. |
 | Bedrock | Hosted models differ from ours. Custom Model Import does not support the Qwen4 architecture or quantized weights and is limited to 128K context. |
 | EC2 Capacity Reservations | Potential option for predictable periods of high demand; not yet evaluated. |
+
+### Direct access to cloud-hosted models
+
+Not part of this prototype. AWS credits could also fund models the
+on-premises cluster does not host, offered through the gateway under their
+own names: either Bedrock's hosted models or models we serve on EC2.
+
+- Bedrock is billed per token with no GPU provisioning, so cost follows
+  usage directly and LiteLLM can cap spend per team.
+- Self-hosted models on EC2 would reuse this prototype's provisioning, but
+  an instance serving one model has no on-premises queue to fall back to.
+- Model selection, cost recovery and data handling would each need their
+  own decision. Bedrock in particular is a different data path from
+  running open weights on our own instances.
 
 ## Production readiness
 
