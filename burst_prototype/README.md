@@ -222,9 +222,14 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Implement operational alerts.
 - [ ] Choose a billing model and write the monthly report that applies it.
 - [ ] Add group-level burst controls.
-- [ ] Support graceful instance termination without interrupting active
-      requests.
-- [ ] Evaluate scaling beyond a single GPU instance.
+- [ ] Let responses in progress finish before an instance is terminated.
+      Today the 4-hour limit, the nightly shutdown and Spot reclaims cut
+      them off.
+- [ ] Decide whether to run more than one GPU instance at a time. Today
+      it is one, which at most doubles this model's capacity.
+- [ ] Automate model updates, so a new generalist model is rolled out to
+      the on-premises deployment, the AWS copy and the gateway
+      configuration together.
 - [ ] Establish operational responsibilities.
 
 Steps for the unchecked validation and routing items are under
