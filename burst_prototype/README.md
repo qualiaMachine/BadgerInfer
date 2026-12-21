@@ -14,6 +14,7 @@ Real `qwen4-35b-a3b` traffic doesn't use it yet. See
 
 Contents: [How it works](#how-it-works) ·
 [Costs and billing](#costs-and-billing) ·
+[Data handling](#data-handling) ·
 [Before production](#before-production) ·
 [Running the AWS side](#running-the-aws-side) ·
 [Gateway setup](#gateway-setup) ·
@@ -100,6 +101,60 @@ the rate. Not built yet.
 servers also `Model`. Not yet tagged: the GPU servers' disks, the S3
 buckets and the ECR repos.
 
+## Data handling
+
+**BadgerInfer is for public data only**
+([usage policy](../docs/usage-policy.md)). It is not approved for HIPAA/PHI,
+FERPA, PII or any other sensitive or restricted data, on campus or on AWS.
+Bursting doesn't change that, and nothing below makes it safe to send such
+data.
+
+What bursting changes is where a request can be processed:
+
+- **What goes to AWS:** the full request and answer of each overflow
+  request to `qwen4-35b-a3b`. Users can't see or choose which server
+  answers, so any request to this model may be processed on AWS.
+- **Where:** GPU servers run in Ohio, Oregon or N. Virginia; the GPU proxy
+  is in Ohio. All in the US.
+- **Who runs the model:** we do. It's the same open-weights model on
+  servers in our own AWS account; AWS supplies the machines and no model
+  vendor receives the prompts. AWS states that customers own their content
+  and that it doesn't access or use it without their agreement
+  ([AWS data privacy FAQ](https://aws.amazon.com/compliance/data-privacy-faq/)).
+- **What's kept on AWS:** no prompts or answers. Both hops (gateway → GPU
+  proxy → GPU server) are encrypted, the GPU proxy logs only each request's
+  time, path, status and duration, vLLM runs without request logging, and
+  the GPU server's disk is deleted with the server. Usage records stay in
+  the gateway's database on campus, as today.
+- **Who can get in:** people with admin access to the AWS account (NetID
+  login) can log in to the servers.
+
+What UW allows in a UW AWS account, from the Public Cloud KB:
+
+- UW sorts data into Public, Internal, Sensitive and Restricted. Public and
+  Internal are allowed in a UW AWS account without further review.
+  Sensitive and Restricted are not allowed without a Cybersecurity Cloud
+  Assessment of the specific use
+  ([KB 100124](https://kb.wisc.edu/100124),
+  [KB 110948](https://kb.wisc.edu/110948)), in an account requested as
+  "high-risk", which gets extra security controls
+  ([KB 115304](https://kb.wisc.edu/115304)).
+- Security inside the account is the account owner's job, not AWS's or the
+  Public Cloud Team's ([KB 115300](https://kb.wisc.edu/115300)).
+- UW has a Business Associate Agreement (BAA) with AWS that limits AWS's
+  access to and use of data in UW accounts; the KB says it is focused on
+  HIPAA data and gives no other terms
+  ([KB 115304](https://kb.wisc.edu/115304)). The BAA covers AWS as a
+  vendor. It does not make this account, the gateway or BadgerInfer
+  approved for HIPAA data.
+
+So bursting public data to AWS fits UW's rules as they stand. Before the
+gateway ever accepts Sensitive or Restricted data, bursting would need its
+own Cybersecurity assessment and a high-risk AWS account, or would have to
+be turned off for that data. Not confirmed: whether
+`doit-rci-model-gateway` was requested as a high-risk account, and the
+BAA's actual terms (ask the Public Cloud Team).
+
 ## Before production
 
 1. **Fresh API key for production.** Replace the one used in testing
@@ -119,13 +174,16 @@ buckets and the ECR repos.
    ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
-5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
+5. **Tell Cybersecurity and users.** The gateway's cybersecurity review
+   should cover bursting, and the usage policy should say that requests
+   may be processed on AWS ([Data handling](#data-handling)).
+6. **Alerts.** Spend is capped, but nobody is told when bursts happen,
    fail to find a GPU, or hit the monthly cap; the budget email only covers
    the total bill. Until that's built, check `./frontdoor.sh events`
    weekly.
-6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
+7. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
-7. **Campus network, later.** When the gateway moves to the Research
+8. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions ([step 1](#1-let-the-gateway-in)).
 
