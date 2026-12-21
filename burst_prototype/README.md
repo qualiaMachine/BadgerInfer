@@ -25,13 +25,17 @@ Contents: [How it works](#how-it-works) ·
                       ┌──▶ pilot GPUs (on-prem) ── always tried first
 users ──▶ gateway ────┤
          (LiteLLM)    └──▶ GPU proxy ──────────────▶ GPU server
-                           AWS, tiny, always on      AWS, only during a burst
-                           about $10/month           $3.36–5.27/hour
+                           AWS, tiny, always on      AWS, $3.36–5.27/hour while running
+                           about $10/month           started by the GPU proxy when overflow
+                                                     arrives; deletes itself after 20 idle min
 ```
 
 AWS has two parts:
 
-- The **GPU server** runs the model. It only exists during a burst.
+- The **GPU server** runs the model and costs $3.36–5.27 an hour while it
+  runs. It doesn't exist until overflow arrives: 3 overflow requests within
+  2 minutes make the GPU proxy launch one. It deletes itself after 20
+  minutes with no requests.
 - The **GPU proxy** is a tiny, always-on server in front of the GPU
   server, at a fixed address. It has no GPU and costs about $10 a month. The gateway never talks to the GPU server
   directly, only to the GPU proxy, which forwards each request to the GPU
