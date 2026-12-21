@@ -86,26 +86,27 @@ buckets and the ECR repos.
    ([Rotating the API key](#rotating-the-api-key)).
 2. **Switch the real model over** and remove the test model
    ([Production](#5-production)).
-3. **Pin the gateway's LiteLLM version.** `se-litellm` builds from
-   `main-stable`. This relies on LiteLLM's routing, checked on 1.113.4 and
-   1.114.0; an unplanned upgrade could change it.
-4. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
+3. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
    arguments or weights change, AWS must change too
    ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
-5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
+4. **Alerts.** Spend is capped, but nobody is told when bursts happen,
    fail to find a GPU, or hit the monthly cap. At minimum, set up the
    budget email (`sagemaker/00_budget.sh`) and check `./frontdoor.sh
    events` weekly.
-6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
+5. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
-7. **Campus network, later.** When the gateway moves to the Research
+6. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the front door needs ACL entries in
    both directions ([step 1](#1-let-the-gateway-in)).
 
 Limits that production doesn't fix:
 
+- **LiteLLM upgrades can change routing.** `se-litellm` builds from
+  `main-stable`; this was checked on 1.113.4 and 1.114.0. Not pinned on
+  purpose while it's a pilot: a routing change can't overspend, because the
+  cap lives in the front door.
 - **GPUs aren't guaranteed.** This GPU type is scarce: most launch attempts
   in Dec 2026 found none free. Each start tries 3 sizes in 3 regions, on
   demand then spot. For known busy weeks, reserved capacity is the fix
