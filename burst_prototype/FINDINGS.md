@@ -236,7 +236,10 @@ cents).
    each burst's GPU cost split by each team's share of the tokens AWS
    served in it (front door `events` gives the windows; the gateway's
    spend logs give who was served on AWS). Not built. Cost tags must be
-   UW–Madison's pre-approved cost allocation tags; `Project` is one, and
-   the prototype already sets `Project=badgerinfer-burst` on its instances
-   and fixed IP. To do: also tag the instances' disks, the S3 buckets and
-   the ECR repos.
+   UW–Madison's generic billing tags, activated at the payer account
+   ([KB 72454](https://kb.wisc.edu/72454); keys are case-sensitive). The
+   prototype's `Project=badgerinfer-burst`, `Role` (`frontdoor` or `gpu`)
+   and `Name` are all on that list, so instances already report, split
+   into always-on and burst cost. To do: tag the instances' disks, the S3
+   buckets and the ECR repos too; add `Model` (the served model, to bill
+   per model) and `Environment` (prototype or production) to GPU servers.
