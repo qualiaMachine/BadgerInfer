@@ -1,9 +1,18 @@
 # BadgerInfer | Cloud Bursting
 
-A prototype for extending BadgerInfer's on-premises inference capacity with
-AWS EC2 instances. During periods of high demand, the LiteLLM gateway routes
-excess requests to an AWS-hosted vLLM instance serving the same model,
-weights, and inference configuration.
+BadgerInfer serves models from on-premises GPUs, and during the first
+buildout demand is expected to exceed what those GPUs can serve. This
+prototype adds capacity from AWS when that happens. The gateway always
+tries the on-premises GPUs first. Once they are full, it sends new requests
+to a GPU instance in AWS running the same model, weights and vLLM
+configuration, so users call the same endpoint and get the same model
+either way. The AWS instance is launched when overflow arrives, is ready
+about 7 minutes later, and shuts down after 20 idle minutes; until it is
+ready, requests wait in the on-premises queue as they do today. It costs
+$3.36–5.27 per GPU hour while running plus about $20 a month, and a monthly
+GPU-hour limit caps the total. Two things are unresolved: AWS had no GPU
+free on half of the launch attempts, and there is no decision yet on how
+the cost is charged back.
 
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
@@ -18,14 +27,9 @@ users ──▶ gateway ────┤
                            about $10/month       $3.36–5.27/hour while running
 ```
 
-1. The gateway sends each request to the on-premises GPUs first.
-2. When they are full, it sends the request to the GPU proxy, a small
-   always-on EC2 instance (its scripts are named `frontdoor`).
-3. The GPU proxy launches a GPU instance when overflow arrives and forwards
-   requests to it.
-
-Users call the same API endpoint and model name throughout, and cannot
-reach the AWS instance directly.
+The GPU proxy is a small always-on EC2 instance that launches the GPU
+instance and forwards requests to it (its scripts are named `frontdoor`).
+Users cannot reach either AWS instance directly.
 
 ## Routing and autoscaling
 
