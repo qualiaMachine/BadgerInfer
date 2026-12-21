@@ -11,10 +11,10 @@ about 7 minutes later, and shuts down after 20 idle minutes; until it is
 ready, requests wait in the on-premises queue as they do today. It costs
 $3.36–5.27 per GPU hour while running, plus about $20 a month for the
 always-on GPU proxy and for storing the model files and vLLM image in AWS.
-A monthly GPU-hour limit caps the total. Two decisions remain before
-production: whether best-effort AWS capacity is enough or reserved capacity
-is needed for busy periods, and which billing model to use for charging the
-cost back.
+A monthly GPU-hour limit caps the total. Running on demand also measures
+how much extra capacity is actually needed, which is the basis for deciding
+later whether to reserve AWS capacity. The one decision needed before
+production is which billing model to use for charging the cost back.
 
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
@@ -68,8 +68,12 @@ launch attempts found no `g7e` instance in any zone searched. During that
 week the search was widened to three AWS regions, three instance sizes, and
 both on-demand and Spot capacity, and quota was approved in all three
 regions. Launches on December 21 succeeded within minutes. The sample is
-small and none of it was at a busy time; reserved capacity is the option if
-bursting has to be guaranteed.
+small and none of it was at a busy time.
+
+The GPU proxy logs every launch and every request it serves, so running on
+demand first shows how often and for how long extra capacity is needed.
+Whether to reserve capacity, and how much, should be decided from that
+record.
 
 Cloud bursting in its current form is better suited to sustained periods of
 elevated demand than short traffic spikes: the first 7–10 minutes of a
@@ -191,7 +195,7 @@ an account requested as high-risk
 | EC2 with custom autoscaling | Selected. Each launch searches every zone in three regions and three instance sizes within seconds, and can use Spot. Also gives control over regional failover and vLLM configuration. |
 | SageMaker scale-to-zero | Unable to provision a suitable GPU in seven attempts across two regions and two accounts. Each attempt covers one region, takes 15–20 minutes to fail, and cannot use Spot. A 60-second request limit, 20–30 minute cold starts and the need for AWS credentials on the gateway were additional concerns. |
 | Bedrock | Hosted models differ from ours. Custom Model Import does not support the Qwen4 architecture or quantized weights and is limited to 128K context. |
-| EC2 Capacity Reservations | Potential option for predictable periods of high demand; not yet evaluated. |
+| EC2 Capacity Reservations | Not yet evaluated. To be decided from the demand measured while running on demand. |
 
 ### Direct access to cloud-hosted models
 
