@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Front door for the burst GPU server. Runs on a small always-on instance.
+"""Front door for the burst GPU servers. Runs on a small always-on instance.
 
 - Listens on HTTPS 443. Only the gateway can reach it (security group).
 - Rejects any request without the vLLM API key, before doing anything else.
-- GPU server up and healthy: forwards the request to it and streams the
+- A GPU server up and healthy: forwards the request to it and streams the
   answer back.
-- GPU server asleep or booting: answers 503 at once, so the gateway fails
-  fast instead of hanging. WAKE_REQUESTS such requests within WAKE_WINDOW_S
-  seconds launch the GPU server (./start.sh --no-follow). The GPU server
+- No GPU server ready: answers 503 at once, so the gateway fails fast
+  instead of hanging. WAKE_REQUESTS such requests within WAKE_WINDOW_S
+  seconds launch a GPU server (./start.sh --no-follow). Each GPU server
   shuts itself down when idle.
+- Up to MAX_GPU_INSTANCES GPU servers. Requests go to the oldest one with a
+  free slot (SEQS_PER_INSTANCE at once each), so newer ones empty out and
+  shut down when load drops. When every one is full, requests are still
+  forwarded, to the least busy, and WAKE_REQUESTS of them within
+  WAKE_WINDOW_S launch another.
 - Monthly cap: once MAX_GPU_HOURS_MONTH GPU hours are used this calendar
   month, it launches nothing more until the next month, and each launch is
   given only the hours left (start.sh --hours).
@@ -30,6 +35,7 @@ import json
 import logging
 import math
 import os
+import re
 import ssl
 import time
 
@@ -47,6 +53,8 @@ WAKE_WINDOW_S = int(os.environ.get("WAKE_WINDOW_S", "120"))
 RETRY_LAUNCH_S = int(os.environ.get("RETRY_LAUNCH_S", "300"))
 LIFETIME_HOURS = int(os.environ.get("LIFETIME_HOURS", "4"))
 MAX_GPU_HOURS_MONTH = float(os.environ.get("MAX_GPU_HOURS_MONTH", "0"))  # 0 = no cap
+MAX_GPU_INSTANCES = max(1, int(os.environ.get("MAX_GPU_INSTANCES", "1")))
+SEQS_PER_INSTANCE = max(1, int(os.environ.get("SEQS_PER_INSTANCE", "8")))
 SCRIPTS = os.environ.get("SCRIPTS", "/opt/burst/ec2")
 TLS = os.environ.get("TLS_DIR", "/etc/frontdoor-tls")
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "443"))
@@ -87,13 +95,14 @@ API_KEY = boto3.client("ssm", region_name=REGIONS[0]).get_parameter(
 
 
 class State:
-    gpu = None            # {"id", "region", "state", "ip"} of the live GPU server, or None
-    ready = False         # vLLM answers /health
+    gpus = []             # live GPU servers, oldest first: {"id", "region", "state", "ip", ...}
+    ready = set()         # ids of those whose vLLM answers /health
+    busy = collections.Counter()  # id -> requests in progress on it
+    wake_started = {}     # id -> when the launch that got it began
     launching = False
     last_failed_launch = 0.0
     last_launch_result = ""
-    launch_started = 0.0  # when the current GPU server's launch began (0 if started by hand)
-    demand = collections.deque()  # times of requests that arrived while asleep
+    demand = collections.deque()  # times of requests no GPU server had a free slot for
     cap_logged = ""       # month ("2026-12") the cap_reached event was last logged
     history_ok = False    # the event log is complete: nothing in S3 is missing from it
     restore_pending = False  # the log was missing at boot and S3 hasn't answered yet
@@ -106,7 +115,8 @@ class State:
 S = State()
 
 
-def find_gpu():
+def find_gpus():
+    found = []
     for region, client in ec2.items():
         res = client.describe_instances(Filters=[
             {"Name": "tag:Project", "Values": [PREFIX]},
@@ -114,40 +124,49 @@ def find_gpu():
             {"Name": "instance-state-name", "Values": ["pending", "running"]}])
         for rsv in res["Reservations"]:
             for i in rsv["Instances"]:
-                return {"id": i["InstanceId"], "type": i["InstanceType"], "market": i.get("InstanceLifecycle", "on-demand"),
-                        "region": region, "state": i["State"]["Name"],
-                        "ip": i.get("PublicIpAddress"), "zone": i["Placement"]["AvailabilityZone"],
-                        "launched": i["LaunchTime"].timestamp()}
-    return None
+                found.append({"id": i["InstanceId"], "type": i["InstanceType"], "market": i.get("InstanceLifecycle", "on-demand"),
+                              "region": region, "state": i["State"]["Name"],
+                              "ip": i.get("PublicIpAddress"), "zone": i["Placement"]["AvailabilityZone"],
+                              "launched": i["LaunchTime"].timestamp()})
+    return sorted(found, key=lambda g: (g["launched"], g["id"]))
+
+
+async def healthy(app, gpu):
+    if gpu["state"] != "running" or not gpu["ip"]:
+        return False
+    try:
+        async with app["http"].get(f"https://{gpu['ip']}:{GPU_PORT}/health", ssl=False,
+                                   timeout=aiohttp.ClientTimeout(total=3)) as r:
+            return r.status == 200
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        return False
 
 
 async def watch(app):
-    """Every 10 s: is there a GPU server, and does vLLM answer?"""
+    """Every 10 s: which GPU servers exist, and does vLLM answer on each?"""
     while True:
         try:
-            gpu = await asyncio.to_thread(find_gpu)
-            ready = False
-            if gpu and gpu["state"] == "running" and gpu["ip"]:
-                try:
-                    async with app["http"].get(f"https://{gpu['ip']}:{GPU_PORT}/health", ssl=False,
-                                               timeout=aiohttp.ClientTimeout(total=3)) as r:
-                        ready = r.status == 200
-                except (aiohttp.ClientError, asyncio.TimeoutError):
-                    pass
-            old_id, new_id = (S.gpu or {}).get("id"), (gpu or {}).get("id")
-            if ready != S.ready or old_id != new_id:
-                log.info("GPU server: %s, ready=%s", gpu, ready)
-            if old_id and old_id != new_id:
-                up = time.time() - S.gpu["launched"]
-                event("gpu_gone", instance=old_id, type=S.gpu["type"], market=S.gpu["market"],
-                      region=S.gpu["region"], up_s=round(up))
-            if ready and not S.ready and gpu:
-                event("gpu_ready", instance=new_id, type=gpu["type"], market=gpu["market"], region=gpu["region"], zone=gpu["zone"],
-                      cold_start_s=round(time.time() - gpu["launched"]),
-                      since_wake_s=round(time.time() - S.launch_started) if S.launch_started else None)
-            if ready is False and S.ready and gpu and old_id == new_id:
-                event("gpu_unhealthy", instance=new_id)
-            S.gpu, S.ready = gpu, ready
+            gpus = await asyncio.to_thread(find_gpus)
+            checks = await asyncio.gather(*(healthy(app, g) for g in gpus))
+            ready = {g["id"] for g, ok in zip(gpus, checks) if ok}
+            old, new = {g["id"]: g for g in S.gpus}, {g["id"]: g for g in gpus}
+            if ready != S.ready or old.keys() != new.keys():
+                log.info("GPU servers: %s, ready: %s", gpus, sorted(ready))
+            now = time.time()
+            for i, g in old.items():
+                if i not in new:
+                    event("gpu_gone", instance=i, type=g["type"], market=g["market"],
+                          region=g["region"], up_s=round(now - g["launched"]))
+                    S.busy.pop(i, None)
+                    S.wake_started.pop(i, None)
+            for i in ready - S.ready:
+                g = new[i]
+                event("gpu_ready", instance=i, type=g["type"], market=g["market"], region=g["region"], zone=g["zone"],
+                      cold_start_s=round(now - g["launched"]),
+                      since_wake_s=round(now - S.wake_started[i]) if i in S.wake_started else None)
+            for i in (S.ready - ready) & new.keys():
+                event("gpu_unhealthy", instance=i)
+            S.gpus, S.ready = gpus, ready
         except Exception:
             log.exception("watch failed")
         await asyncio.sleep(10)
@@ -155,7 +174,7 @@ async def watch(app):
 
 def gpu_hours_this_month():
     """GPU server hours this calendar month (UTC): finished runs from the event
-    log, plus the one running now."""
+    log, plus those running now."""
     t = time.gmtime()
     month_start = calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0))
     if S.month_done and S.month_done[0] == month_start:
@@ -175,8 +194,8 @@ def gpu_hours_this_month():
             S.month_done = (month_start, 0.0)  # nothing logged yet
         except (OSError, ValueError):
             log.exception("can't read %s", EVENTS)
-    if S.gpu:
-        secs += max(0.0, time.time() - max(S.gpu["launched"], month_start))
+    for g in S.gpus:
+        secs += max(0.0, time.time() - max(g["launched"], month_start))
     return secs / 3600
 
 
@@ -260,7 +279,7 @@ def over_cap():
 
 async def launch(reason):
     S.launching = True
-    S.launch_started = time.time()
+    started = time.time()
     left = hours_left()
     hours = LIFETIME_HOURS if left is None else max(1, min(LIFETIME_HOURS, math.ceil(left)))
     event("launch_start", reason=reason, lifetime_hours=hours)
@@ -276,31 +295,51 @@ async def launch(reason):
         zones = [ln.strip() for ln in text.splitlines()
                  if ln.startswith("  ") and ln.split() and "-" in ln.split()[0]]
         if proc.returncode != 0:
-            event("launch_failed", seconds=round(time.time() - S.launch_started), zones=zones,
+            event("launch_failed", seconds=round(time.time() - started), zones=zones,
                   result=S.last_launch_result)
             S.last_failed_launch = time.time()
-            S.launch_started = 0.0
         else:
-            S.gpu = await asyncio.to_thread(find_gpu)
-            event("launch_ok", seconds=round(time.time() - S.launch_started), zones=zones,
-                  instance=(S.gpu or {}).get("id"), region=(S.gpu or {}).get("region"))
+            got = re.search(r"GOT ONE: (i-[0-9a-f]+)", text)
+            new = got.group(1) if got else None
+            if new:
+                S.wake_started[new] = started
+            S.gpus = await asyncio.to_thread(find_gpus)
+            event("launch_ok", seconds=round(time.time() - started), zones=zones, instance=new,
+                  region=next((g["region"] for g in S.gpus if g["id"] == new), None))
     finally:
         S.launching = False
 
 
+def room_to_launch():
+    return not S.launching and len(S.gpus) < MAX_GPU_INSTANCES and S.history_ok
+
+
 def note_demand():
+    """A request no GPU server had a free slot for. Enough of them launch one
+    more, but not while an earlier one is still starting."""
     now = time.time()
     S.demand.append(now)
     while S.demand and now - S.demand[0] > WAKE_WINDOW_S:
         S.demand.popleft()
-    if (len(S.demand) >= WAKE_REQUESTS and not S.launching and S.gpu is None and S.history_ok
+    if (len(S.demand) >= WAKE_REQUESTS and room_to_launch()
+            and all(g["id"] in S.ready for g in S.gpus)
             and now - S.last_failed_launch > RETRY_LAUNCH_S and not over_cap()):
         S.demand.clear()
-        asyncio.get_running_loop().create_task(launch("demand"))
+        asyncio.get_running_loop().create_task(
+            launch("demand" if not S.gpus else "demand: %d full" % len(S.gpus)))
+
+
+def candidates():
+    """Ready GPU servers in the order to try them: those with a free slot,
+    oldest first, then the full ones, least busy first."""
+    ready = [g for g in S.gpus if g["id"] in S.ready and g["ip"]]
+    free = [g for g in ready if S.busy[g["id"]] < SEQS_PER_INSTANCE]
+    full = sorted((g for g in ready if S.busy[g["id"]] >= SEQS_PER_INSTANCE), key=lambda g: S.busy[g["id"]])
+    return free + full
 
 
 def unavailable():
-    if S.gpu or S.launching:
+    if S.gpus or S.launching:
         why, reason = "BadgerInfer burst server is starting (about 7 minutes).", "starting"
     elif not S.history_ok:
         why, reason = "BadgerInfer burst server: usage history not loaded yet.", "no_history"
@@ -317,7 +356,9 @@ def unavailable():
 
 def status():
     left = hours_left()
-    return {"gpu": S.gpu, "ready": S.ready, "launching": S.launching,
+    return {"gpus": [dict(g, ready=g["id"] in S.ready, busy=S.busy[g["id"]]) for g in S.gpus],
+            "max_instances": MAX_GPU_INSTANCES,
+            "ready": bool(S.ready), "launching": S.launching,
             "gpu_hours_this_month": round(gpu_hours_this_month(), 2),
             "monthly_cap_hours": MAX_GPU_HOURS_MONTH or None,
             "cap_hours_left": None if left is None else round(left, 2),
@@ -334,24 +375,36 @@ async def handle(request):
     if request.path == "/frontdoor/status":
         return web.json_response(status())
     if request.path == "/frontdoor/wake":
-        if not S.launching and S.gpu is None and S.history_ok and not over_cap():
+        if room_to_launch() and not over_cap():
             S.launching = True  # so the status below already says so
             asyncio.get_running_loop().create_task(launch("by hand"))
         return web.json_response(status())
-    if not (S.ready and S.gpu):
+    order = candidates()
+    if not order:
         note_demand()
         return unavailable()
+    if S.busy[order[0]["id"]] >= SEQS_PER_INSTANCE:
+        note_demand()  # every GPU server is full: counts toward launching another
 
-    url = f"https://{S.gpu['ip']}:{GPU_PORT}{request.rel_url}"
     headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP}
     body = await request.read()
-    try:
-        upstream = await request.app["http"].request(
-            request.method, url, headers=headers, data=body, ssl=False,
-            timeout=aiohttp.ClientTimeout(total=None, connect=5, sock_read=900))
-    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        log.warning("GPU server unreachable: %r", e)
-        S.ready = False
+    upstream = gid = None
+    for g in order:
+        gid = g["id"]
+        S.busy[gid] += 1  # from here: a non-streamed answer sends nothing until it's done
+        try:
+            upstream = await request.app["http"].request(
+                request.method, f"https://{g['ip']}:{GPU_PORT}{request.rel_url}", headers=headers, data=body, ssl=False,
+                timeout=aiohttp.ClientTimeout(total=None, connect=5, sock_read=900))
+            break
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            S.busy[gid] -= 1
+            log.warning("GPU server %s unreachable: %r", gid, e)
+            S.ready.discard(gid)
+        except BaseException:
+            S.busy[gid] -= 1
+            raise
+    if upstream is None:
         note_demand()
         return unavailable()
     t0 = time.time()
@@ -367,8 +420,9 @@ async def handle(request):
             ok = True
             return resp
     finally:
+        S.busy[gid] -= 1
         event("forwarded", path=request.path, status=upstream.status, seconds=round(time.time() - t0, 1),
-              complete=ok)
+              complete=ok, instance=gid)
 
 
 async def startup(app):

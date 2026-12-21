@@ -148,7 +148,8 @@ for r in $REGIONS; do
     && echo "  image: ok" || echo "  image: MISSING ${IMAGE} (run ./storage.sh)"
   q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --query Quota.Value --output text 2>/dev/null || echo '?')"
   need="$(aws ec2 describe-instance-types --instance-types $INSTANCE_TYPES --query 'max(InstanceTypes[].VCpuInfo.DefaultVCpus)' --output text 2>/dev/null || echo '?')"
-  echo "  G/VT vCPU quota: ${q} (need ${need} for the largest of ${INSTANCE_TYPES})"
+  [ "$need" = '?' ] || need=$(( need * ${MAX_GPU_INSTANCES:-1} ))
+  echo "  G/VT vCPU quota: ${q} (need ${need} for ${MAX_GPU_INSTANCES:-1} of the largest of ${INSTANCE_TYPES})"
   case " $MARKETS " in *" spot "*)
     q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-3819A6DF --query Quota.Value --output text 2>/dev/null || echo '?')"
     echo "  G/VT spot vCPU quota: ${q} (need ${need})" ;;

@@ -24,7 +24,7 @@ for r in $REGIONS; do
   [ "$sg" != None ] && aws ec2 delete-security-group --group-id "$sg"
   aws ssm delete-parameter --name "$KEY_PARAM" 2>/dev/null
   aws ssm delete-parameters --names "$FD_CERT_PARAM" "$FD_TLSKEY_PARAM" "$FD_ALLOW_PARAM" >/dev/null 2>&1
-  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name ec2-deadman 2>/dev/null
+  for s in $(deadman_names); do aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name "$s" 2>/dev/null; done
   aws scheduler delete-schedule-group --name "$SCHED_GROUP" 2>/dev/null
   aws s3 rm "s3://${BUCKET}" --recursive --quiet
   aws s3api delete-bucket --bucket "$BUCKET"

@@ -48,7 +48,8 @@ Users cannot reach either AWS instance directly.
 | Retry after a failed launch | 5 minutes |
 | Idle shutdown | 20 minutes |
 | Maximum instance lifetime | 4 hours; all instances stop nightly at 2:00 Central |
-| Capacity | 1 additional GPU instance (8 concurrent sequences) |
+| Capacity | Up to `MAX_GPU_INSTANCES` GPU instances, 8 concurrent sequences each. Currently 1 |
+| Additional instance | Launched when every running instance has 8 requests in progress and 3 more arrive within 2 minutes |
 | AWS regions | Ohio, Oregon, N. Virginia |
 
 Requests that cannot be served by AWS, including during GPU provisioning or
@@ -87,8 +88,8 @@ provide it. Whether to reserve capacity, and how much, should be decided
 from that record.
 
 Two limits on what bursting adds: the first 7–10 minutes of a spike are
-served on premises only, because of the cold start, and one instance at
-most doubles this model's serving capacity.
+served on premises only, because of the cold start, and each instance adds
+the capacity of one on-premises GPU, up to `MAX_GPU_INSTANCES`.
 
 ## AWS costs
 
@@ -225,8 +226,8 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Let responses in progress finish before an instance is terminated.
       Today the 4-hour limit, the nightly shutdown and Spot reclaims cut
       them off.
-- [ ] Decide whether to run more than one GPU instance at a time. Today
-      it is one, which at most doubles this model's capacity.
+- [x] Support more than one GPU instance (`MAX_GPU_INSTANCES`, set to 1).
+- [ ] Test with two real GPU instances.
 - [ ] Automate model updates, so a new generalist model is rolled out to
       the on-premises deployment, the AWS copy and the gateway
       configuration together.
@@ -259,7 +260,7 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
   to 2 hours from now); an AWS schedule deletes it 10 minutes later if the
   server hangs.
 - Shuts down nightly at 2:00 Central.
-- Shutting down deletes the server and its disk. Only one runs at a time.
+- Shutting down deletes the server and its disk. At most `MAX_GPU_INSTANCES` run at a time (1 unless changed).
 - The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
   tagged as this project's.
 - Budget email at 50% and 100% of `BUDGET_USD` (setup step 2). AWS billing
@@ -345,7 +346,7 @@ What these steps build, and why:
    It then checks each region has the model files, image and quota, and
    prints `MISSING` for anything that doesn't. `frontdoor.sh up` starts the
    GPU proxy server and installs its program (about 2 min). `check` asks the
-   GPU proxy for its status; `"gpu": null, "ready": false` is the normal
+   GPU proxy for its status; `"gpus": [], "ready": false` is the normal
    resting state, meaning no GPU server is running.
 
 After changing `ec2.env` or any script, run
@@ -361,7 +362,7 @@ cd ~/BadgerInfer/burst_prototype/aws && ./frontdoor.sh wake && until ./frontdoor
 
 That prints nothing until it's ready (7–10 min), then `READY`. Still silent
 after 15 minutes: Ctrl+C and `./frontdoor.sh check`. A launch that found no
-GPU shows `"gpu": null` and the reason in `last_launch_result`. Then:
+GPU shows `"gpus": []` and the reason in `last_launch_result`. Then:
 
 ```bash
 ./frontdoor.sh selftest && ./test.sh && ./test.sh long
@@ -400,7 +401,7 @@ file (one JSON line per event, no prompts or answers):
 aws s3 cp s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-east-2/frontdoor/events.jsonl - | tail -20
 ```
 
-The file is small and nothing trims it: about 125 bytes for each request
+The file is small and nothing trims it: about 160 bytes for each request
 answered on AWS, 61 for each one sent back to the pilot, and a few hundred
 per launch. 100,000 overflow requests is 6–13 MB. The GPU server's own logs
 are deleted with the server.
@@ -445,6 +446,26 @@ cd ~/BadgerInfer/burst_prototype/aws && ./storage.sh && ./setup.sh && ./frontdoo
 `storage.sh` makes the new region's bucket and image copy and copies the
 model files from the first region (about $1). Launches skip a region until
 its weights are there.
+
+### More than one GPU server
+
+Set `MAX_GPU_INSTANCES` in `aws/ec2.env` (1 until changed), then
+`./setup.sh && ./frontdoor.sh update`. `setup.sh` reports whether the GPU
+quota covers that many of the largest size.
+
+- Requests go to the oldest server that has a free slot (8 each), so newer
+  servers empty out and shut themselves down when load drops.
+- When every server is full, requests are still forwarded, to the least
+  busy one, and 3 of them within 2 minutes launch another server. Nothing
+  is launched while an earlier one is still starting.
+- Each server has its own idle shutdown, 4-hour limit and AWS schedule. The
+  monthly cap counts the hours of all of them together.
+- `./frontdoor.sh wake` launches one more by hand, up to the maximum.
+  `./stop.sh` stops all of them. `./logs.sh`, `./test.sh` and `./extend.sh`
+  act on the first one found; to pick one, put its ID in front:
+  `BURST_INSTANCE=i-0abc ./logs.sh` (`./status.sh` lists the IDs).
+
+Tested against simulated GPU servers only, not yet with two real ones.
 
 ## Gateway setup
 

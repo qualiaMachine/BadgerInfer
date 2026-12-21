@@ -94,4 +94,4 @@ for e in ev:
     elif k == "cap_reached":
         print(f"  {when(e['ts'])}  MONTHLY CAP REACHED ({e['used_hours']} of {e['cap_hours']:g} h): no more launches this month")
     elif k == "gpu_gone":
-        print(f"  {when(e['ts'])}  asleep again, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}")
+        print(f"  {when(e['ts'])}  {e.get('instance', 'GPU server')} gone, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}")

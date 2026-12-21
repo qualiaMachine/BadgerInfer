@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Pushes both shutdown deadlines out: ./extend.sh 2 = 2 hours from now.
+# With several servers running: BURST_INSTANCE=i-0abc ./extend.sh 2
 source "$(dirname "$0")/common.sh"
 h="${1:?usage: ./extend.sh HOURS}"
 find_instance

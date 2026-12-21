@@ -3,8 +3,9 @@
 # first, in every zone of every region in REGIONS, on demand and then as spot
 # (MARKETS), until AWS has one free. Then follows the boot until vLLM is ready.
 # Regions without the weights in S3 yet are skipped.
-# Only one server at a time. If CloudShell drops, the server keeps booting:
-# run ./status.sh or ./logs.sh to check on it. Nothing to resume.
+# At most MAX_GPU_INSTANCES servers at a time. If CloudShell drops, the
+# server keeps booting: run ./status.sh or ./logs.sh to check on it.
+# Nothing to resume.
 #   ./start.sh              launch and follow the boot
 #   ./start.sh --no-follow  launch and return (what the front door runs)
 #   --hours N               shut down after N hours instead of LIFETIME_HOURS,
@@ -21,10 +22,14 @@ while [ $# -gt 0 ]; do
 done
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
+have=0
 for r in $REGIONS; do
   in_region "$r"
-  if [ -n "$(our_instances)" ]; then echo "A burst server already exists in ${R}: ./status.sh"; exit 1; fi
+  have=$(( have + $(our_instances | wc -w) ))
 done
+if [ "$have" -ge "${MAX_GPU_INSTANCES:-1}" ]; then
+  echo "${have} burst server(s) already exist, the most allowed (MAX_GPU_INSTANCES=${MAX_GPU_INSTANCES:-1}): ./status.sh"; exit 1
+fi
 
 ID=""
 for MARKET in $MARKETS; do

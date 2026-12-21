@@ -49,15 +49,24 @@ upload_scripts() {
   rm -rf "$t"
 }
 
-# Find our live instance in any region; sets ID and switches to its region.
+# Find a live GPU server in any region; sets ID and switches to its region.
+# With several running it takes the first found, or the one named in
+# BURST_INSTANCE (e.g. BURST_INSTANCE=i-0abc ./logs.sh; ./status.sh lists them).
 find_instance() {
   local r id
   for r in $REGIONS; do
     in_region "$r"
-    id="$(our_instances)"
-    if [ -n "$id" ]; then ID="${id%%[[:space:]]*}"; return 0; fi
+    for id in $(our_instances); do
+      if [ -z "${BURST_INSTANCE:-}" ] || [ "$id" = "$BURST_INSTANCE" ]; then ID="$id"; return 0; fi
+    done
   done
-  echo "No burst instance is running (checked: ${REGIONS})."; return 1
+  echo "No burst instance${BURST_INSTANCE:+ $BURST_INSTANCE} is running (checked: ${REGIONS})."; return 1
+}
+
+# The dead-man's schedules in the current region.
+deadman_names() {
+  aws scheduler list-schedules --group-name "$SCHED_GROUP" --name-prefix ec2-deadman \
+    --query 'Schedules[].Name' --output text 2>/dev/null || true
 }
 
 # Run a bash script on the instance through AWS Systems Manager and print
@@ -85,10 +94,12 @@ on_instance() {
   return 1
 }
 
-# AWS-side dead-man's switch: terminate this instance at a UTC time.
+# AWS-side dead-man's switch: terminate this instance at a UTC time. One
+# schedule per instance, in the instance's region; it deletes itself after
+# it fires.
 arm_deadman() {  # instance id, "YYYY-MM-DDTHH:MM:SS"
-  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name ec2-deadman >/dev/null 2>&1 || true
-  aws scheduler create-schedule --group-name "$SCHED_GROUP" --name ec2-deadman \
+  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name "ec2-deadman-$1" >/dev/null 2>&1 || true
+  aws scheduler create-schedule --group-name "$SCHED_GROUP" --name "ec2-deadman-$1" \
     --schedule-expression "at($2)" --schedule-expression-timezone UTC \
     --flexible-time-window Mode=OFF --action-after-completion DELETE \
     --target "$(jq -cn --arg role "$SCHED_ROLE_ARN" --arg input "{\"InstanceIds\":[\"$1\"]}" \
