@@ -73,7 +73,8 @@ launch attempts found no `g7e` instance in any zone searched. During that
 week the search was widened to three AWS regions, three instance sizes, and
 both on-demand and Spot capacity, and quota was approved in all three
 regions. Launches on December 21 succeeded within minutes. The sample is
-small and none of it was at a busy time.
+small and all from one week in December, so it says little about
+availability at other times of year.
 
 The GPU proxy logs every launch and every request it serves, so running on
 demand first shows how often and for how long extra capacity is needed.
