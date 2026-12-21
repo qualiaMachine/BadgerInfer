@@ -204,24 +204,23 @@ Cloud bursting is expected to supplement limited on-premises capacity during
 the initial BadgerInfer buildout. A cost recovery model will be needed
 before enabling bursting at scale.
 
-Potential billing models include:
+The cost could be split among groups in three ways:
 
-| Billing model | Considerations |
+| Split by | Considerations |
 |---|---|
 | Tokens served by AWS | Direct attribution but sensitive to request timing. |
 | Total monthly token usage | Simple to administer but charges users regardless of their contribution to peak demand. |
 | Token usage during burst periods | Distributes costs among groups consuming capacity during periods of high demand, regardless of where their requests were served. |
-| Usage exceeding allocated capacity | Accounts for each group's entitlement to on-premises resources. |
-| Opt-in bursting | Participating groups fund additional capacity; other groups retain best-effort on-premises access. Requires routing by group, which is not implemented. |
 
-These approaches are not mutually exclusive. For example, opt-in bursting
-could be combined with usage-based billing and adjustments for hardware
-ownership.
+Two adjustments can be applied to any of them:
 
-On premises, each unit is expected to have first priority on its own GPUs
-and to lend and borrow unused capacity. Cost allocation should follow that,
-for example by charging a unit only for its usage beyond its own share of
-on-premises capacity during burst periods.
+- **Hardware ownership.** On premises, each unit is expected to have first
+  priority on its own GPUs and to lend and borrow unused capacity. A unit
+  would then be charged only for usage beyond its own share of on-premises
+  capacity.
+- **Opt-in bursting.** Participating groups fund the additional capacity;
+  other groups retain best-effort on-premises access. Requires routing by
+  group, which is not implemented.
 
 Outstanding decisions include:
 
