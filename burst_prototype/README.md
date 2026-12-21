@@ -120,16 +120,6 @@ A request over one of its key's limits gets a 429, wherever there is room:
 | Is past its token share while the model is busy | 429 until the minute ends. Other keys are not affected |
 | Was raised to 24 requests in progress and sends 24 | All pass. 16 go on premises and 8 overflow to AWS |
 
-One key at the default limits cannot overflow to AWS: it takes three busy
-keys to pass 16 in progress. A key meant to burst by itself for batch work
-is given a higher request limit, and needs a larger token share to keep
-using AWS once the model is busy.
-
-Overflow to a READY instance was run through the gateway on December 21.
-The per-key limits were checked on a local LiteLLM gateway with simulated
-servers. The other cases follow from the configuration and the GPU proxy's
-code and have not been run through the gateway.
-
 ## Performance and availability
 
 Measurements from December 15–21, 2026.
