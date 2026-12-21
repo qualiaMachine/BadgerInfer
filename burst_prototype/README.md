@@ -118,11 +118,13 @@ owning nodes changes a team's share.
 | All `qwen4-35b-a3b` tokens that month | Everyone, by total use | Simplest to explain. Ignores timing: heavy overnight users help pay for daytime peaks they had no part in |
 | Tokens used while a GPU server was running, whichever server answered | Teams active during the busy periods, by how much they used then | Charges only for the hours that cost money, and not by luck. Use at quiet times is free however heavy |
 | Tokens above a team's fair share while the pilot is full | The heavy users who caused the overflow | Closest to "whoever caused it pays". Needs the overflow to be its own model that users call by name, which we ruled out: the AWS server must never be callable directly |
+| Opt-in: only teams that fund bursting get it, and the bill is split among them by one of the rows above | Only teams that asked for it | Nobody pays for something they didn't ask for, and it fits a best-effort service: everyone else waits on the campus GPUs as today. Needs routing by team, which isn't built; today every key overflows to AWS |
 
 Recommended: the third, use during the hours AWS was running. It needs no
 change to the routing, and the data exists: the GPU proxy's event log has
 the start and end of every GPU run, and the gateway's spend logs have each
-team's tokens by time.
+team's tokens by time. If bursting becomes opt-in, the same split applies
+among the teams that opted in.
 
 **Weighting by nodes owned.** A team that owns campus nodes has already
 paid for capacity, so it should be charged only for use beyond what its own
