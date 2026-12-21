@@ -47,7 +47,7 @@ refuses nothing.
 | Limit | Counted over | Applies | A request past it | What it is for |
 |---|---|---|---|---|
 | 8 requests in progress | One key | Always | Gets a 429 | Matches the model's 8 concurrent sequences, so a higher per-key limit would only add queueing. Also keeps a single key below the burst trigger |
-| 12,500 output tokens a minute | One key | Only while the model is busy: about 50,000 output tokens this minute, on premises and AWS together | Gets a 429 until the minute ends | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
+| 12,500 output tokens a minute | One key | When the model's total output, on premises and AWS combined, exceeds about 50,000 tokens a minute | Gets a 429 until the minute ends | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
 | 16 requests in progress on premises | All keys together | Always | Goes to AWS, or waits on premises until AWS is ready | Adds capacity |
 
 What that means in practice:
