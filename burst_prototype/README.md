@@ -46,8 +46,8 @@ refuses nothing.
 
 | Limit | Counted over | Applies | A request past it | What it is for |
 |---|---|---|---|---|
-| 8 requests in progress | One key | Always | Gets a 429 | The model runs 8 at once, so more from one key would only wait. Also keeps one key from reaching the burst trigger alone |
-| 12,500 output tokens a minute | One key | Only while the model is busy: about 50,000 output tokens this minute, on premises and AWS together | Gets a 429 until the minute ends | Shares the GPUs fairly when there are not enough, including while AWS is starting, unavailable or over its monthly hours |
+| 8 requests in progress | One key | Always | Gets a 429 | Matches the model's 8 concurrent sequences, so a higher per-key limit would only add queueing. Also keeps a single key below the burst trigger |
+| 12,500 output tokens a minute | One key | Only while the model is busy: about 50,000 output tokens this minute, on premises and AWS together | Gets a 429 until the minute ends | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
 | 16 requests in progress on premises | All keys together | Always | Goes to AWS, or waits on premises until AWS is ready | Adds capacity |
 
 What that means in practice:
@@ -320,23 +320,23 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 
 ### What keeps it from running up a bill
 
-- **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU server hours per
+- **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU instance hours per
   calendar month (40). The GPU proxy adds up this month's hours from its
   event log; once they're used up it launches nothing more and sends
-  nothing more to AWS until the next month, and overflow stays on the
-  pilot. A server running at that point finishes the requests it has and
+  nothing more to AWS until the next month, and overflow stays on
+  premises. An instance running at that point finishes the requests it has and
   shuts down idle, so the cap is overshot by those requests plus 20
   minutes. The log is copied to S3 every minute, so the count survives
   rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
   the log back. To change the cap, edit `aws/ec2.env`, then
   `./setup.sh && ./frontdoor.sh update`.
-- A GPU server deletes itself, disk included, after 20 minutes with no
+- A GPU instance deletes itself, disk included, after 20 minutes with no
   requests. One whose vLLM never starts is deleted too, after about 50
   minutes.
-- If a server hangs and can't shut itself down, an AWS schedule deletes it
+- If an instance hangs and can't shut itself down, an AWS schedule deletes it
   within `DEADMAN_MINUTES` (60). The GPU proxy pushes that time out while
-  the server is healthy and getting requests, so one in use is not deleted.
-- At most `MAX_GPU_INSTANCES` servers run at a time (1 unless changed).
+  the instance is healthy and getting requests, so one in use is not deleted.
+- At most `MAX_GPU_INSTANCES` instances run at a time (1 unless changed).
 - The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
   tagged as this project's.
 - Budget email at 50% and 100% of `BUDGET_USD` (setup step 2). AWS billing
@@ -346,14 +346,14 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 
 What these steps build, and why:
 
-- **The model files and vLLM image inside AWS.** A new GPU server has to
+- **The model files and vLLM image inside AWS.** A new GPU instance has to
   load 47 GB of model files and a large container image every time it
   starts. Copying them into AWS once (S3 for the files, ECR for the image)
   makes that a 2-minute load inside AWS instead of a download from campus,
-  and guarantees AWS runs exactly what the pilot runs.
-- **Permission to start GPUs.** New AWS accounts are allowed 0 GPU servers
+  and guarantees AWS runs exactly what runs on premises.
+- **Permission to start GPUs.** New AWS accounts are allowed 0 GPU instances
   until a quota is raised.
-- **The GPU proxy and its locks.** The small always-on server the gateway
+- **The GPU proxy and its locks.** The small always-on instance the gateway
   calls, plus the firewalls, certificate and API key that keep anyone but
   the gateway out.
 
@@ -375,11 +375,11 @@ What these steps build, and why:
      does that).
    - `storage.sh` makes, in every region in `REGIONS`, the S3 bucket that
      will hold the model files and the ECR repository (AWS's container
-     image store), and copies the pilot's exact vLLM image into it. This
+     image store), and copies the exact on-premises vLLM image into it. This
      first time it reports the model files as `MISSING`; that's the next
      step.
 3. **Copy the model files** from the cluster's shared-models storage, so AWS
-   serves the same files as the pilot. The copy runs on the cluster, since
+   serves the same files as on premises. The copy runs on the cluster, since
    that's where the files are, using short-lived AWS credentials:
    1. In CloudShell, run `./creds.sh`. It prints a few `export`
       lines: credentials that can only upload to the bucket and expire in
@@ -405,32 +405,32 @@ What these steps build, and why:
    cd ~/BadgerInfer/burst_prototype/aws && ./setup.sh && ./frontdoor.sh up && ./frontdoor.sh check
    ```
    `setup.sh` creates:
-   - **Permission roles.** The GPU server may only read the model files,
+   - **Permission roles.** The GPU instance may only read the model files,
      the image and the API key. The GPU proxy may only launch the GPU sizes
      listed in `ec2.env`, tagged as this project's, and write its event
-     log to the bucket. A third role lets an AWS schedule delete a server
+     log to the bucket. A third role lets an AWS schedule delete an instance
      that hangs.
    - **A fixed IP** for the GPU proxy, so the gateway config never changes.
    - **A certificate** for the GPU proxy. The gateway keeps a copy and
      checks it on every connection, so it knows it's talking to our proxy.
    - **Firewalls.** The GPU proxy accepts only the gateway (added in
-     "Gateway setup" step 1). GPU servers accept only the
+     "Gateway setup" step 1). GPU instances accept only the
      GPU proxy.
    - **An API key**, the password the gateway sends on every request. It's
      stored in AWS (SSM Parameter Store), never in this repo.
 
    It then checks each region has the model files, image and quota, and
    prints `MISSING` for anything that doesn't. `frontdoor.sh up` starts the
-   GPU proxy server and installs its program (about 2 min). `check` asks the
+   GPU proxy instance and installs its program (about 2 min). `check` asks the
    GPU proxy for its status; `"gpus": [], "ready": false` is the normal
-   resting state, meaning no GPU server is running.
+   resting state, meaning no GPU instance is running.
 
 After changing `ec2.env` or any script, run
 `./setup.sh && ./frontdoor.sh update` to push the change to the GPU proxy.
 
 ### Testing
 
-Launch a GPU server and wait until it's ready:
+Launch a GPU instance and wait until it's ready:
 
 ```bash
 cd ~/BadgerInfer/burst_prototype/aws && ./frontdoor.sh wake && until ./frontdoor.sh check | grep -q '"ready": true'; do sleep 20; done; echo READY
@@ -445,9 +445,9 @@ GPU shows `"gpus": []` and the reason in `last_launch_result`. Then:
 ```
 
 `selftest` calls through the GPU proxy like the gateway does and should
-say `200 ... answered by AWS`. `test.sh` calls vLLM on the GPU server
+say `200 ... answered by AWS`. `test.sh` calls vLLM on the GPU instance
 itself, skipping the GPU proxy, and prints tokens/s, which should be close
-to the pilot's.
+to the on-premises figure.
 
 To stop: `./stop.sh`, or leave it to delete itself after 20 idle minutes.
 `./frontdoor.sh down` also removes the GPU proxy; only do that after the
@@ -464,8 +464,8 @@ gateway config stops pointing at it, or overflow hangs until it times out.
   used and left this month.
 - `./frontdoor.sh logs`: the GPU proxy's program log, including each zone
   tried. It's only on the proxy and is lost if the proxy is rebuilt.
-- `./logs.sh`: the GPU server's boot log, vLLM log and GPU memory.
-- `./status.sh`: what's running, and when AWS would delete each server if it hung.
+- `./logs.sh`: the GPU instance's boot log, vLLM log and GPU memory.
+- `./status.sh`: what's running, and when AWS would delete each instance if it hung.
 
 Where the events are kept: one file for all regions, since the one GPU
 proxy does every launch and records the region and zone on each line. The
@@ -478,17 +478,17 @@ aws s3 cp s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account -
 ```
 
 The file is small and nothing trims it: about 160 bytes for each request
-answered on AWS, 61 for each one sent back to the pilot, and a few hundred
-per launch. 100,000 overflow requests is 6–13 MB. The GPU server's own logs
-are deleted with the server.
+answered on AWS, 61 for each one sent back on premises, and a few hundred
+per launch. 100,000 overflow requests is 6–13 MB. The GPU instance's own logs
+are deleted with the instance.
 
 A request with the wrong API key gets a `401` and isn't logged as an event.
 If the gateway sends overflow but `events` shows no refusals, check
 `BURST_VLLM_API_KEY` in `se-litellm` first.
 
-### Updating to match the pilot
+### Updating AWS to match on premises
 
-1. Match the pilot's `qwen4-35b-vllm` workload: `VLLM_ARGS` and `VLLM_TAG`
+1. Match the on-premises `qwen4-35b-vllm` workload: `VLLM_ARGS` and `VLLM_TAG`
    in `aws/ec2.env`.
 2. New image: `./storage.sh` copies it to every region. New weights: give
    them a new folder name, set `WEIGHTS_DIR` to it, run `./storage.sh`,
@@ -504,10 +504,10 @@ cd ~/BadgerInfer/burst_prototype/aws && for r in $(grep '^REGIONS=' ec2.env | cu
 ```
 
 That makes a new key in every region and restarts the GPU proxy with it.
-A running GPU server keeps the old key until it stops (`./stop.sh`). Then
+A running GPU instance keeps the old key until it stops (`./stop.sh`). Then
 update `BURST_VLLM_API_KEY` in `se-litellm` and re-run its `deploy:vm` job.
 Do both close together: until they match, overflow gets a `401` (whether
-the gateway then falls back to the pilot is checked in
+the gateway then falls back on premises is checked in
 "Going to production", item 1).
 
 ### Adding a region
@@ -523,25 +523,25 @@ cd ~/BadgerInfer/burst_prototype/aws && ./storage.sh && ./setup.sh && ./frontdoo
 model files from the first region (about $1). Launches skip a region until
 its weights are there.
 
-### More than one GPU server
+### More than one GPU instance
 
 Set `MAX_GPU_INSTANCES` in `aws/ec2.env` (1 until changed), then
 `./setup.sh && ./frontdoor.sh update`. `setup.sh` reports whether the GPU
 quota covers that many of the largest size.
 
-- Requests go to the oldest server that has a free slot (8 each), so newer
-  servers empty out and shut themselves down when load drops.
-- When every server is full, requests are still forwarded, to the least
-  busy one, and 3 of them within 2 minutes launch another server. Nothing
+- Requests go to the oldest instance that has a free slot (8 each), so newer
+  instances empty out and shut themselves down when load drops.
+- When every instance is full, requests are still forwarded, to the least
+  busy one, and 3 of them within 2 minutes launch another instance. Nothing
   is launched while an earlier one is still starting.
-- Each server has its own idle shutdown and AWS schedule. The
+- Each instance has its own idle shutdown and AWS schedule. The
   monthly cap counts the hours of all of them together.
 - `./frontdoor.sh wake` launches one more by hand, up to the maximum.
   `./stop.sh` stops all of them. `./logs.sh` and `./test.sh` act on the
   first one found; to pick one, put its ID in front:
   `BURST_INSTANCE=i-0abc ./logs.sh` (`./status.sh` lists the IDs).
 
-Tested against simulated GPU servers only, not yet with two real ones.
+Tested against simulated GPU instances only, not yet with two real ones.
 
 ## Gateway setup
 
@@ -603,11 +603,11 @@ The gateway needs two things before the GPU proxy will talk to it:
 
 This config sends overflow to AWS. The model gets three entries with the
 same name, and the gateway tries them in `order`:
-the pilot until it has 16 requests running, then AWS, then the pilot again
-if AWS can't take it:
+on premises until it has 16 requests in progress, then AWS, then on premises
+again if AWS can't take it:
 
 ```yaml
-  - model_name: qwen4-35b-a3b        # 1. the pilot, as now, capped
+  - model_name: qwen4-35b-a3b        # 1. on premises, as now, capped
     litellm_params:
       ...                            # unchanged
       tpm: 50000
@@ -621,7 +621,7 @@ if AWS can't take it:
       ssl_verify: /app/burst-frontdoor-cert.pem
       tpm: 25000
       order: 2
-  - model_name: qwen4-35b-a3b        # 3. the pilot again, uncapped
+  - model_name: qwen4-35b-a3b        # 3. on premises again, uncapped
     litellm_params:
       model: <same as entry 1>
       api_base: <same as entry 1>
@@ -634,13 +634,13 @@ other models.
 
 Why these numbers:
 
-- **`max_parallel_requests: 16`:** the pilot runs 8 requests at once; 16
+- **`max_parallel_requests: 16`:** the on-premises model runs 8 requests at once; 16
   lets 8 more queue briefly before AWS takes the rest. It counts per
   gateway worker, and `se-litellm` runs one.
 - **`tpm`:** the rate limiter treats the model's capacity as the sum,
   75,000 tokens a minute, and starts sharing fairly at about two-thirds of
   that. AWS is counted at half its real speed so that, with AWS asleep, fair
-  sharing starts near what the pilot alone can do (about 54,000). Counting
+  sharing starts near what on premises alone can do (about 54,000). Counting
   it in full would let heavy users crowd out light ones until AWS is up.
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
   `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
@@ -666,7 +666,7 @@ touched:
    ```powershell
    python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply
    ```
-3. Start a GPU server (see "Testing"). Within 20 minutes of
+3. Start a GPU instance (see "Testing"). Within 20 minutes of
    `READY`, before it shuts itself down, run from PowerShell on campus or
    GlobalProtect with your own gateway key:
    ```powershell
@@ -691,7 +691,7 @@ keys.
 To turn bursting off, delete entry 2. Don't take the GPU proxy down while
 the config points at it: requests would hang until they time out.
 
-To see what the pilot kept versus AWS, use the gateway's spend logs:
+To see what stayed on premises versus AWS, use the gateway's spend logs:
 `api_base` is the GPU proxy's IP when AWS answered.
 
 ## Going to production
@@ -699,23 +699,23 @@ To see what the pilot kept versus AWS, use the gateway's spend logs:
 1. **Fresh API key for production.** Replace the one used in testing
    ("Rotating the API key"). Before updating
    GitLab, run `burst_test.py` from the
-   one-user test (Gateway setup, step 4); no GPU server is needed, because
+   one-user test (Gateway setup, step 4); no GPU instance is needed, because
    the GPU proxy checks the key first. If all 4 answers are `pilot` `200`,
-   a key mismatch falls back to the pilot safely. A `401` means users would
+   a key mismatch falls back on premises safely. A `401` means users would
    see errors during any future rotation.
 2. **Run the wake test on the real gateway** (`--rounds 20`, in the
    one-user test). It checks the common case:
-   AWS asleep, overflow goes back to the pilot with no errors.
+   AWS asleep, overflow goes back on premises with no errors.
 3. **Give existing keys the limit of 8 requests in progress**, so one key
    can't start a burst by itself:
    `python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply`
    (leave off `--apply` to see the changes first).
 4. **Switch the real model over** and remove the test model
    (Gateway setup, step 5).
-5. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
+5. **Keep AWS in step with on premises.** When the on-premises vLLM image,
    arguments or weights change, AWS must change too
-   ("Updating to match the pilot"). Nothing
-   checks this; if they drift, answers differ depending on which server
+   ("Updating AWS to match on premises"). Nothing
+   checks this; if they drift, answers differ depending on which one
    responds.
 6. **Alerts.** Spend is capped, but nobody is told when bursts happen,
    fail to find a GPU, or hit the monthly cap; the budget email only covers
@@ -729,9 +729,9 @@ To see what the pilot kept versus AWS, use the gateway's spend logs:
 
 - **LiteLLM upgrades can change routing.** `se-litellm` builds from
   `main-stable`; this was checked on 1.113.4 and 1.114.0. Not pinned on
-  purpose while it's a pilot: a routing change can't overspend, because the
-  cap lives in the GPU proxy.
-- **Larger models need multi-GPU servers**, and an 8-GPU `g7e` needs 192
+  purpose while this is a prototype: a routing change can't overspend,
+  because the cap lives in the GPU proxy.
+- **Larger models need multi-GPU instances**, and an 8-GPU `g7e` needs 192
   vCPUs of GPU quota per region, not the 32 set up for this model.
 - **AWS account.** The UW organization blocks IAM users (roles only, 1-hour
   sessions). CloudShell drops after 20–30 idle minutes and its home folder
