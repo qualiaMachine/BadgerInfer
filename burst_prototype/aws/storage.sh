@@ -5,7 +5,7 @@
 #   - an S3 bucket for the model files
 #   - an ECR repository holding a byte-for-byte copy of the pilot's vLLM image
 #   - the model files, copied from the first region's bucket (the first
-#     region's own copy is uploaded from the cluster: README, setup step 3)
+#     region's own copy is uploaded from the cluster: RUNBOOK.md, setup step 3)
 #   - the uploader role creds.sh uses for that upload
 # Run it at first setup, after adding a region, and after changing VLLM_TAG.
 # Safe to re-run: anything already there is skipped.
@@ -61,14 +61,14 @@ for r in $REGIONS; do
 
   if have_weights "$BUCKET" "$R"; then echo "  model files: ok"
   elif [ "$R" = "$FD_REGION" ]; then
-    echo "  model files: MISSING. Upload them from the cluster (README, setup step 3), then re-run this."
+    echo "  model files: MISSING. Upload them from the cluster (RUNBOOK.md, setup step 3), then re-run this."
   elif have_weights "$FIRST_BUCKET" "$FD_REGION"; then
     echo "  model files: copying from ${FD_REGION} (several minutes, about \$1)"
     aws s3 sync "s3://${FIRST_BUCKET}/${WEIGHTS_DIR}/" "s3://${BUCKET}/${WEIGHTS_DIR}/" \
       --source-region "$FD_REGION" --region "$R" --only-show-errors
     echo "  model files: copied"
   else
-    echo "  model files: MISSING here and in ${FD_REGION}. Upload to ${FD_REGION} first (README, setup step 3), then re-run this."
+    echo "  model files: MISSING here and in ${FD_REGION}. Upload to ${FD_REGION} first (RUNBOOK.md, setup step 3), then re-run this."
   fi
 done
 echo

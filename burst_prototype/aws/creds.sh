@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints 1-hour credentials that can only upload the model files, plus the
 # bucket's name, as lines to paste into the upload workspace on the cluster
-# (README, setup step 3). They can't be revoked early, which is why the
+# (RUNBOOK.md, setup step 3). They can't be revoked early, which is why the
 # uploader role can do nothing else.
 source "$(dirname "$0")/common.sh"
 
