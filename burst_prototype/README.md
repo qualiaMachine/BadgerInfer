@@ -22,7 +22,7 @@ The gateway prioritizes on-premises inference and uses AWS as additional
 serving capacity. Users continue to access the model through the same API
 endpoint and cannot address the AWS instance directly. Offering additional
 cloud-hosted models by name is a separate use of AWS
-([below](#direct-access-to-cloud-hosted-models)).
+("below").
 
 A lightweight EC2 instance, the GPU proxy (its scripts are named
 `frontdoor`), manages GPU provisioning and proxies requests to the AWS vLLM
@@ -94,7 +94,7 @@ testing configuration, not a proposed production budget.
 
 Cost controls include automatic instance termination, maximum instance
 lifetime, a monthly GPU-hour limit, and AWS Budget alerts
-([details](#what-keeps-it-from-running-up-a-bill)).
+("details").
 
 Instances carry UW–Madison's approved cost allocation tags
 ([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
@@ -221,7 +221,7 @@ own names: either Bedrock's hosted models or models we serve on EC2.
 - [ ] Establish operational responsibilities.
 
 Steps for the unchecked validation and routing items are under
-[Going to production](#going-to-production).
+"Going to production".
 
 ## Running the AWS side
 
@@ -325,7 +325,7 @@ What these steps build, and why:
    - **A certificate** for the GPU proxy. The gateway keeps a copy and
      checks it on every connection, so it knows it's talking to our proxy.
    - **Firewalls.** The GPU proxy accepts only the gateway (added in
-     [Gateway setup](#gateway-setup) step 1). GPU servers accept only the
+     "Gateway setup" step 1). GPU servers accept only the
      GPU proxy.
    - **An API key**, the password the gateway sends on every request. It's
      stored in AWS (SSM Parameter Store), never in this repo.
@@ -358,7 +358,7 @@ GPU shows `"gpu": null` and the reason in `last_launch_result`. Then:
 `selftest` calls through the GPU proxy like the gateway does and should
 say `200 ... answered by AWS`. `test.sh` calls vLLM on the GPU server
 itself, skipping the GPU proxy, and prints tokens/s, which should be close
-to the pilot's (see [measurements](#performance-and-availability)).
+to the pilot's (see "measurements").
 
 To stop: `./stop.sh`, or leave it to delete itself after 20 idle minutes.
 `./frontdoor.sh down` also removes the GPU proxy; only do that after the
@@ -418,7 +418,7 @@ A running GPU server keeps the old key until it stops (`./stop.sh`). Then
 update `BURST_VLLM_API_KEY` in `se-litellm` and re-run its `deploy:vm` job.
 Do both close together: until they match, overflow gets a `401` (whether
 the gateway then falls back to the pilot is checked in
-[Going to production](#going-to-production), item 1).
+"Going to production", item 1).
 
 ### Adding a region
 
@@ -556,7 +556,7 @@ touched:
    ```powershell
    python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply
    ```
-3. Start a GPU server (see [Testing](#testing)). Within 20 minutes of
+3. Start a GPU server (see "Testing"). Within 20 minutes of
    `READY`, before it shuts itself down, run from PowerShell on campus or
    GlobalProtect with your own gateway key:
    ```powershell
@@ -587,20 +587,20 @@ To see what the pilot kept versus AWS, use the gateway's spend logs:
 ## Going to production
 
 1. **Fresh API key for production.** Replace the one used in testing
-   ([Rotating the API key](#rotating-the-api-key)). Before updating
+   ("Rotating the API key"). Before updating
    GitLab, run `burst_test.py` from the
-   [one-user test](#4-test-with-one-user); no GPU server is needed, because
+   one-user test (Gateway setup, step 4); no GPU server is needed, because
    the GPU proxy checks the key first. If all 4 answers are `pilot` `200`,
    a key mismatch falls back to the pilot safely. A `401` means users would
    see errors during any future rotation.
 2. **Run the wake test on the real gateway** (`--rounds 20`, in the
-   [one-user test](#4-test-with-one-user)). It checks the common case:
+   one-user test). It checks the common case:
    AWS asleep, overflow goes back to the pilot with no errors.
 3. **Switch the real model over** and remove the test model
-   ([Production](#5-production)).
+   (Gateway setup, step 5).
 4. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
    arguments or weights change, AWS must change too
-   ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
+   ("Updating to match the pilot"). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
 5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
@@ -609,7 +609,7 @@ To see what the pilot kept versus AWS, use the gateway's spend logs:
    weekly.
 6. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
-   both directions ([step 1](#1-let-the-gateway-in)).
+   both directions (Gateway setup, step 1).
 
 ## Operational notes
 
