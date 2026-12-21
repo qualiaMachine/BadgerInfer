@@ -1,125 +1,121 @@
-# Burst prototype: connecting the gateway
+# Burst prototype: the gateway side
 
-How LiteLLM sends `qwen4-35b-a3b` overflow to the
-[EC2 burst server](../ec2/RUNBOOK.md), how that stays fair across keys, and
-the steps: a one-user test first, then production.
+How the gateway (LiteLLM, `se-litellm`) sends `qwen4-35b-a3b` overflow to
+the [AWS side](../ec2/RUNBOOK.md), why that stays fair across keys, and the
+steps to test it and switch it on. Overview and what's left before
+production: [README](../README.md).
 
-Checked against LiteLLM 1.113.4 in Dec 2026: its source, its docs and a
-local run with a fake pilot and the real front door. The one-user test then
-passed on the real gateway (LiteLLM 1.114.0) on Dec 21: overflow from the
-hidden test model was answered on AWS. Production (step 4) not yet done.
+**Status:** tested on the real gateway (LiteLLM 1.114.0) on Dec 21, 2026
+with a hidden test model, `qwen4-35b-a3b-burst-test`: overflow was answered
+on AWS. The real `qwen4-35b-a3b` isn't switched over yet (step 4). The
+design was first checked against LiteLLM 1.113.4's source and docs and a
+local run.
 
 ## How it works
 
-The AWS server goes into the gateway config as a **second deployment of
-`qwen4-35b-a3b`**, not as a model of its own:
+AWS goes into the gateway config as **more deployments of
+`qwen4-35b-a3b`**, not as a model of its own. Three entries share the name,
+tried in `order`:
 
 ```yaml
-  - model_name: qwen4-35b-a3b        # the pilot: as now, plus order and max_parallel_requests
+  - model_name: qwen4-35b-a3b        # 1. the pilot, as now, capped
     litellm_params:
-      ...
+      ...                            # unchanged
       tpm: 50000
       order: 1
       max_parallel_requests: 16
-  - model_name: qwen4-35b-a3b        # AWS, through the burst front door
+  - model_name: qwen4-35b-a3b        # 2. AWS, through the front door
     litellm_params:
       model: hosted_vllm/qwen4-35b-a3b
       api_base: https://<front door IP>/v1
       api_key: os.environ/BURST_VLLM_API_KEY
-      ssl_verify: <path to burst-frontdoor-cert.pem>
+      ssl_verify: /app/burst-frontdoor-cert.pem
       tpm: 25000
       order: 2
-  - model_name: qwen4-35b-a3b        # the pilot again, uncapped: whatever AWS can't take waits here, as today
+  - model_name: qwen4-35b-a3b        # 3. the pilot again, uncapped
     litellm_params:
-      model: <same as the first block>
-      api_base: <same as the first block>
-      api_key: <same as the first block>
+      model: <same as entry 1>
+      api_base: <same as entry 1>
+      api_key: <same as entry 1>
       order: 3
 ```
 
-- **Nobody can call AWS directly.** It has no name of its own: users ask for
-  `qwen4-35b-a3b` as always, and only the router decides where it runs.
-  `/v1/models` still lists `qwen4-35b-a3b` once. Nor can anyone skip the
-  gateway and go to AWS: the front door's firewall only lets in the
-  gateway's IP address, and it refuses any request without the vLLM API
-  key, which only the gateway has.
-- **The pilot goes first.** `order: 1` is always tried first. When the pilot
-  already has `max_parallel_requests` requests in flight, the router turns
-  the next one down at once and tries `order: 2`, AWS. Nothing else sends a
-  request to AWS.
-- **If AWS can't take it, the request goes back to the pilot.** `order: 3`
-  is the pilot again with no cap. If AWS is asleep, booting or has no GPU,
-  the request waits in the pilot's queue, as it does today. Users get
-  slower answers during a spike, never an error caused by bursting.
-- **Fairness stays where it is now: the per-key limiter.** It decides
-  *whether* a key's request runs, against the model's capacity. The router
-  then decides *where* it runs. Light users are never held back for heavy
-  ones, and when the model is busy each key still gets its 12,500 tokens a
-  minute ([rate-limits.md](../../docs/rate-limits.md)). It's the same model
-  either way, so it doesn't matter to anyone which server answers.
-- **Capacity is the sum of the deployments' `tpm`.** Confirmed in LiteLLM:
-  50,000 + 25,000 = 75,000. The `order: 3` block has no `tpm`, so it adds
-  nothing. AWS is counted at half its real speed on
-  purpose. The config can't change while it runs, so this number has to
-  work whether AWS is up or asleep:
-  - **AWS asleep:** the limiter treats the model as busy at about
-    two-thirds of 75,000, which is 50,000. That's close to what the pilot
-    alone really does (about 54,000), so fair shares kick in about when
-    they should.
-  - **AWS awake:** up to 75,000 tokens a minute get through, half again the
-    pilot's capacity.
+What each request does:
 
-  Counting AWS at full speed (100,000) would mean fair shares wait until
-  about 66,000 while AWS is asleep. The pilot can't do that, so heavy users
-  would crowd out light ones until AWS is up.
-- **While AWS is asleep or booting**, overflow goes back to the pilot:
-  - The front door answers `503` "burst server is starting" in well under a
-    second, and the router moves the request on to `order: 3`.
-  - The router then skips AWS for about a minute (cooldown), sending
-    overflow straight to `order: 3`.
-  - Those first overflow requests also wake AWS, which is ready about 7
-    minutes later. From then on, overflow goes to AWS.
+1. **The pilot first.** If the pilot has fewer than 16 requests in flight,
+   it takes the request. That's every request outside a spike.
+2. **Then AWS.** At 16, the gateway turns to entry 2. If the AWS server is
+   up, it answers.
+3. **Then the pilot's queue.** If AWS is asleep, starting, or found no GPU,
+   the front door answers `503` in well under a second and the request goes
+   to entry 3: the pilot, uncapped, where it waits as it would today. The
+   gateway then skips AWS for about a minute. Those refused requests also
+   wake AWS, which is ready about 7 minutes later.
 
-  Tested locally: 3 rounds of 4 requests at once while AWS woke, all
-  answered by the pilot; then 3 of 4 per round on AWS, with no errors.
-- **`max_parallel_requests` is counted per proxy worker.** The pilot runs 8
-  requests at once (`--max-num-seqs 8`). 16 lets 8 more wait briefly on the
-  pilot before AWS takes the rest. If the gateway runs more than one
-  worker, divide by the number of workers. Check `num_workers` (or
-  `--num_workers`) in `se-litellm`.
+So users get slower answers during a spike, never an error caused by
+bursting.
 
-Why `hosted_vllm/` and not `openai/` like the other models: in 1.113.4,
-`ssl_verify` on a single `openai/` model is ignored. That provider only
-reads the gateway-wide setting, so it would refuse the front door's
-certificate. `hosted_vllm/` honours it per model, and it's the same
-OpenAI-compatible API underneath.
+**Nobody can call AWS directly.** It has no name of its own: users ask for
+`qwen4-35b-a3b`, `/v1/models` lists it once, and the gateway decides where
+it runs. Nor can anyone bypass the gateway: the front door only lets in the
+gateway's IP and requires an API key only the gateway has.
 
-Mixing the two in one model group was checked against a stand-in server
-(LiteLLM 1.113.4): for the same call, `openai/` and `hosted_vllm/` sent
-byte-identical request bodies (messages, tools, `tool_choice`,
-`response_format`, sampling settings, `top_k`, `chat_template_kwargs`,
-`reasoning_effort`) and returned the same content, reasoning, tool calls and
-cached-token counts, streaming or not. Not checked: image inputs.
+**Fairness stays with the per-key limiter.** The limiter decides *whether*
+a key's request runs, against the model's capacity; the router then
+decides *where*. When the model is busy, each key still gets its share
+(12,500 tokens a minute, [rate-limits.md](../../docs/rate-limits.md)). It's
+the same model either way, so nobody is better or worse off for landing on
+AWS.
 
-Why `ssl_verify` is a file and not `false`: the front door has its own
-certificate for its fixed IP (made by `setup.sh`, kept in SSM). The gateway
-trusts that one certificate and nothing else, so the connection is both
-encrypted and checked. A different certificate fails, which was tested.
+**Capacity is the sum of the entries' `tpm`**: 50,000 + 25,000 = 75,000
+(entry 3 has no `tpm` and adds nothing). AWS is counted at half its real
+speed on purpose, because the config can't change with AWS's state:
 
-## Step 1 — Let the gateway in
+- **AWS asleep:** fair shares kick in at about two-thirds of 75,000, which
+  is 50,000. That's close to what the pilot alone really does (about
+  54,000), so heavy users are held back when they should be.
+- **AWS up:** up to 75,000 tokens a minute get through, half again the
+  pilot's capacity.
 
-Find the gateway's **outbound** IP: the address its requests come from
-when it calls other servers. It can differ from the address people use to
-reach the gateway, for example when campus traffic leaves through a shared
-NAT address. On the gateway VM, any "what's my IP" site shows it:
+Counting AWS at full speed (100,000) would delay fair shares until about
+66,000 while AWS is asleep, which the pilot can't deliver, so heavy users
+would crowd out light ones until AWS came up.
+
+**Why 16 parallel requests:** the pilot runs 8 at once (`--max-num-seqs
+8`); 16 lets 8 more queue briefly on the pilot before AWS takes the rest.
+`max_parallel_requests` is counted per gateway worker. `se-litellm` runs one
+(`--num_workers 1` in its Dockerfile); if that ever changes, divide by the
+number of workers.
+
+**Why `hosted_vllm/` and not `openai/`** like the other models: in
+LiteLLM 1.113.4, `ssl_verify` on an `openai/` model is ignored in favour of
+the gateway-wide setting, which would reject the front door's certificate.
+`hosted_vllm/` honours it per model and speaks the same OpenAI-compatible
+API. Checked against a stand-in server: for the same call both send
+identical request bodies (messages, tools, `tool_choice`, `response_format`,
+sampling settings, `chat_template_kwargs`, `reasoning_effort`) and return
+the same content, reasoning, tool calls and cached-token counts, streaming
+or not. Not checked: image inputs.
+
+**Why a pinned certificate:** the front door has its own certificate for
+its fixed IP (made by `setup.sh`). The gateway trusts that one certificate
+and nothing else, so the connection is encrypted and the gateway knows it's
+talking to our front door. A different certificate is refused (tested).
+
+## Step 1: let the gateway in
+
+The front door's firewall needs the gateway's **outbound** IP: the address
+its requests come from, which can differ from the address people use to
+reach it (campus traffic can leave through a shared NAT address). On the
+gateway VM:
 
 ```bash
 curl -s https://ifconfig.me
 ```
 
-If you don't have a shell there, ask the service team. If it's a shared
-campus NAT address, other campus machines can reach the front door too; they
-still need the vLLM API key, so that's acceptable for a test.
+No shell there? Ask the service team. If it's a shared campus NAT address,
+other campus machines can reach the front door too; they still need the API
+key.
 
 In CloudShell, with that IP in place of `x.x.x.x`:
 
@@ -127,217 +123,185 @@ In CloudShell, with that IP in place of `x.x.x.x`:
 cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh --gateway "x.x.x.x/32" && ./frontdoor.sh check
 ```
 
-`setup.sh` saves the IP in SSM Parameter Store, not in this public repo, and
-reuses it on later runs. It should print `port 443 open to: x.x.x.x/32`.
+It should print `port 443 open to: x.x.x.x/32`. The IP is saved in AWS, not
+in this public repo, and reused on later runs.
 
-**Later: the campus side.** The gateway isn't on the Research Backbone
-Network (RBN) yet (Dec 2026), so this doesn't affect testing. Once it moves
-there: the RBN's ACLs are not stateful, so allowing the gateway's requests
-out does not let the answers back in. Both directions need explicit ACL
-entries from Network Services:
+**Later, on the campus side:** when the gateway moves to the Research
+Backbone Network (not yet, Dec 2026), the RBN's ACLs are stateless:
+allowing the requests out doesn't let the replies back in. Network Services
+will need to add both:
 
 - out: gateway → front door IP, TCP 443
-- in: front door IP, TCP source port 443 → gateway (the replies)
+- in: front door IP, TCP source port 443 → gateway
 
-Details to follow from Network Services.
+## Step 2: certificate and key in `se-litellm`
 
-## Step 2 — The certificate and the key, for `se-litellm`
-
-The certificate is public and safe to commit:
+**Certificate** (public, safe to commit). In CloudShell:
 
 ```bash
 ./frontdoor.sh cert
 ```
 
-Copy the whole output, from `-----BEGIN CERTIFICATE-----` to
-`-----END CERTIFICATE-----`, into a new file
-`config/burst-frontdoor-cert.pem` in `se-litellm`.
+Copy everything from `-----BEGIN CERTIFICATE-----` to
+`-----END CERTIFICATE-----` into a new file
+`config/burst-frontdoor-cert.pem` in `se-litellm`, and add to its
+`Dockerfile`, after the line that copies the config:
 
-The API key is a secret. Print it in CloudShell, paste it straight into
-GitLab, and nowhere else:
+```dockerfile
+COPY config/burst-frontdoor-cert.pem /app/burst-frontdoor-cert.pem
+```
+
+**API key** (secret). Print it in CloudShell and paste it straight into
+GitLab, nowhere else:
 
 ```bash
 aws ssm get-parameter --region us-east-2 --name /badgerinfer-burst/vllm-api-key --with-decryption --query Parameter.Value --output text
 ```
 
-In GitLab: **`se-litellm` > Settings > CI/CD > Variables > Add variable**.
+In GitLab, **`se-litellm` > Settings > CI/CD > Variables > Add variable**:
+key `BURST_VLLM_API_KEY`, the value you printed, **Protected** and
+**Masked** ticked. Then add `BURST_VLLM_API_KEY=${BURST_VLLM_API_KEY}` to
+the `.env` block written by the `deploy:vm` job in `.gitlab-ci.yml`, next to
+the other variables there.
 
-- Key: `BURST_VLLM_API_KEY`
-- Value: the key you just printed
-- Tick **Protected** and **Masked**.
+## Step 3: test with one user
 
-Then add a matching `BURST_VLLM_API_KEY=${BURST_VLLM_API_KEY}` line to the
-`.env` heredoc of the `deploy:vm` job in `.gitlab-ci.yml`, the same as the
-`RUNAI_*` variables. The lint job fails without it.
+Test on a separate, hidden model so real `qwen4-35b-a3b` traffic isn't
+touched.
 
-## Step 3 — One-user test
+**Hide it.** Teams can only call the access groups on their model list
+([Model scoping](../../docs/admin-gateway-access.md#model-scoping--access-groups)).
+Every live model is in `general`, and every team's list is `general`, so a
+model in a `burst-test` group is invisible to everyone except teams given
+that group. Admins with `all-proxy-models` see everything.
 
-**First, hide test models from everyone else.** Until teams have a model
-list, every key can call every model, including this test one. Steps in
-[Model scoping](../../docs/admin-gateway-access.md#model-scoping--access-groups):
-
-1. In `se-litellm`, add `access_groups: ["general"]` to the `model_info`
-   of every existing model. Merge. Nothing changes for users yet.
-2. `python scripts\provision_gateway_keys.py --set-models`, check the dry
-   run, then add `--apply`. Every team is now limited to `general`.
-3. Give your own team the test group too (if others share your team, make
-   yourself a one-person team first):
-   `python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply`
-
-Then the test model itself, so real `qwen4-35b-a3b` traffic isn't touched. The
-pilot half is capped at one request at a time, so a second request at once
-spills to AWS. Add to `model_list` in `config/litellm_config.yaml`:
+**Add the test model** to `model_list` in `config/litellm_config.yaml`. The
+same three entries, with the pilot capped at 1 request so a second one at
+the same moment overflows:
 
 ```yaml
-  # Burst test, Dec 2026. Remove after testing.
-  # The pilot, capped at 1 request at a time so the next one overflows to AWS.
+  # Burst test. Remove after testing.
   - model_name: qwen4-35b-a3b-burst-test
     litellm_params:
-      model: <same as the qwen4-35b-a3b block>
-      api_base: <same as the qwen4-35b-a3b block>
-      api_key: <same as the qwen4-35b-a3b block>
+      model: <same as the qwen4-35b-a3b entry>
+      api_base: <same as the qwen4-35b-a3b entry>
+      api_key: <same as the qwen4-35b-a3b entry>
       order: 1
       max_parallel_requests: 1
     model_info:
-      access_groups: ["burst-test"]   # only teams given this group can call it
-  # AWS, through the burst front door (burst_prototype/ec2 in BadgerInfer).
+      access_groups: ["burst-test"]
   - model_name: qwen4-35b-a3b-burst-test
     litellm_params:
       model: hosted_vllm/qwen4-35b-a3b
       api_base: https://<front door IP>/v1
       api_key: os.environ/BURST_VLLM_API_KEY
-      # The front door's own certificate (./frontdoor.sh cert); trusted for this model only.
-      ssl_verify: <where config/ is mounted in the container>/burst-frontdoor-cert.pem
+      ssl_verify: /app/burst-frontdoor-cert.pem
       order: 2
     model_info:
       access_groups: ["burst-test"]
-  # The pilot again, uncapped: overflow AWS can't take waits here.
   - model_name: qwen4-35b-a3b-burst-test
     litellm_params:
-      model: <same as the qwen4-35b-a3b block>
-      api_base: <same as the qwen4-35b-a3b block>
-      api_key: <same as the qwen4-35b-a3b block>
+      model: <same as the qwen4-35b-a3b entry>
+      api_base: <same as the qwen4-35b-a3b entry>
+      api_key: <same as the qwen4-35b-a3b entry>
       order: 3
     model_info:
       access_groups: ["burst-test"]
 ```
 
-For `ssl_verify`, use the path the container sees: find where `config/` is
-mounted in the deploy job or compose file. Merge, and wait for the pipeline.
-
-Only teams with the `burst-test` group can call `qwen4-35b-a3b-burst-test` or see it
-in `/v1/models`.
-
-**Test with AWS awake.** In CloudShell:
-
-```bash
-./frontdoor.sh wake && sleep 480 && ./frontdoor.sh check
-```
-
-Wait for `"ready": true`. Then, from PowerShell in your BadgerInfer clone,
-with your own gateway key:
+Merge and wait for the pipeline. Unless your team already has
+`all-proxy-models`, give it the group, from your BadgerInfer clone:
 
 ```powershell
-$env:OPENAI_API_KEY = "<your gateway key>"
+python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply
 ```
 
-```powershell
-python burst_prototype/gateway/burst_test.py --aws-ip <front door IP>
-```
-
-It sends 4 requests at once and labels each answer. Expected: 1 `pilot`
-(more if the gateway runs several workers), the rest `AWS`, all `200`.
-
-**Test waking on demand.** Put AWS to sleep, then send overflow every 30 s
-for 10 minutes:
+**Test with AWS up.** In CloudShell, launch a GPU server and wait until
+it's ready ([RUNBOOK step 4](../ec2/RUNBOOK.md#step-4-test-it)):
 
 ```bash
-./stop.sh
+./frontdoor.sh wake && until ./frontdoor.sh check | grep -q '"ready": true'; do sleep 20; done; echo READY
 ```
+
+Within 20 minutes of `READY` (or it shuts itself down), from PowerShell on
+the campus network or GlobalProtect, with your own gateway key:
 
 ```powershell
-python burst_prototype/gateway/burst_test.py --aws-ip <front door IP> --rounds 20 --every 30
+$env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <front door IP>
 ```
 
-Expected:
+It sends 4 requests at once and labels who answered each. Expected: 1
+`pilot` and 3 `AWS`, all `200`. Dec 21 result: exactly that.
 
-1. The first rounds: all `pilot`, all `200`. The overflow went to AWS,
-   found it asleep, came back to the pilot and woke AWS on the way.
-2. About 8 minutes in: all but one start coming back `AWS`.
+**Test waking on demand.** Put AWS to sleep with `./stop.sh`, then send 4
+requests every 30 s for 10 minutes:
 
-Then:
-
-```bash
-./frontdoor.sh events
+```powershell
+python burst_prototype\gateway\burst_test.py --aws-ip <front door IP> --rounds 20 --every 30
 ```
 
-That shows the wake, the zones tried, the cold start and the requests.
+Expected: the first rounds all `pilot`, all `200` (the overflow found AWS
+asleep, went back to the pilot, and woke AWS); from about 8 minutes in, 3
+of 4 per round on `AWS`. `./frontdoor.sh events` then shows the wake, the
+zones tried, the cold start and the requests. Not yet run on the real
+gateway; passed in the local run.
 
-**Clean up:** remove the `qwen4-35b-a3b-burst-test` blocks from the config, and
-`burst-test` from your team's list. Leave
-`BURST_VLLM_API_KEY` and the certificate for production. The GPU server
-shuts itself down after 20 idle minutes, or `./stop.sh`.
+**Clean up:** remove the three `qwen4-35b-a3b-burst-test` entries and the
+`burst-test` group from your team. Keep the certificate and
+`BURST_VLLM_API_KEY`; production uses them.
 
-## Step 4 — Production
+## Step 4: production
+
+Before this, see [What's left before production](../README.md#whats-left-before-production)
+(at least: rotate the key, pin the LiteLLM version).
 
 In `config/litellm_config.yaml`:
 
-1. To the existing `qwen4-35b-a3b` block, add `order: 1` and
-   `max_parallel_requests: 16` (divided by the number of proxy workers).
-2. Add the `order: 2` (AWS) and `order: 3` (pilot again) blocks from
-   [How it works](#how-it-works).
+1. Add `order: 1` and `max_parallel_requests: 16` to the existing
+   `qwen4-35b-a3b` entry.
+2. Add entries 2 and 3 from [How it works](#how-it-works), with
+   `access_groups: ["general"]` like the first.
 
-Keys don't change and users don't change anything.
+Merge. Keys and users don't change anything.
 
-To turn bursting off, delete the `order: 2` block. Don't take the front
-door down while the config still points at it: requests to an address with
-nothing behind it hang until they time out before moving on to `order: 3`.
+**To turn bursting off**, delete entry 2. Don't take the front door down
+while the config still points at it: requests to an address with nothing
+behind it hang until they time out before moving on to the pilot.
 
 ## Watching it
 
-- **What AWS did:** `./frontdoor.sh events` in CloudShell. It shows:
-  - wakes, and whether a GPU was free (which zones said no);
-  - cold-start time and GPU hours, with approximate cost;
-  - requests answered on AWS, and requests refused while it was asleep or
-    starting.
-- **What the pilot absorbed versus AWS:** the gateway's request logs.
-  - Each request's spend-log row records the deployment that answered it.
-  - Its `api_base` is the front door's IP for AWS, the pilot's URL
-    otherwise.
-  - Requests AWS turned away that went back to the pilot show the
-    pilot's `api_base`. The front door's `refused` count says how many
-    there were.
-- **The cost in AWS terms:** **AWS Billing > Cost Explorer** for the burst
-  account (it holds nothing else), grouped by the `Project` tag
-  (`badgerinfer-burst`), one of UW–Madison's pre-approved cost allocation
-  tags. Only the instances and the fixed IP carry it so far (see FINDINGS
-  open question 9).
+- **What AWS did:** `./frontdoor.sh events` in CloudShell: wakes, whether a
+  GPU was free, cold starts, GPU hours and cost, requests answered on AWS
+  and refused while it was asleep or starting.
+- **What the pilot kept versus AWS:** the gateway's spend logs. Each row's
+  `api_base` is the front door's IP when AWS answered, the pilot's address
+  otherwise. Requests AWS refused and the pilot then answered show the
+  pilot's address; the front door's refused count says how many.
+- **What it cost:** AWS Billing > Cost Explorer for the burst account,
+  which holds nothing else. By tag: [README](../README.md#costs).
 
-## Not done yet
+## Could be better
 
-- **Wake only when the pilot is really busy.** Anything that reaches the
-  front door counts as overflow, because only the router can send it there.
-  Checking pilot load before launching would also catch a misconfiguration
-  that sends normal traffic to AWS.
+- **Wake only when the pilot is really busy.** The front door counts
+  anything it receives as overflow. Checking the pilot's load before
+  launching would also catch a config mistake that sends normal traffic to
+  AWS.
 - **A shorter cooldown** after AWS says "starting", so overflow reaches it
   sooner once it's ready (up to about a minute late now).
-- **A campus DNS name and a public certificate** instead of a pinned one,
+- **A campus DNS name and a public certificate** instead of the pinned one,
   if the front door's IP ever has to change.
 
 ## LiteLLM references
 
-- [Routing: Deployment Ordering (Priority)](https://docs.litellm.ai/docs/routing)
-  covers `order`, and how a failed `order: 1` request moves to `order: 2`.
-- On the same page, `max_parallel_requests`: the per-deployment cap. A
-  request over it fails at once with a `429` the router treats like any
-  other, and it doesn't put the deployment into cooldown.
-- On the same page, "When are deployments cooled down?": why the router
-  rests the AWS deployment briefly after a `503`.
-- [Dynamic rate limiting](https://docs.litellm.ai/docs/proxy/dynamic_rate_limit)
-  covers the per-key limiter (`dynamic_rate_limiter_v3`,
-  `borrow_idle_capacity`).
-- [Fallbacks and reliability](https://docs.litellm.ai/docs/proxy/reliability)
-  covers fallbacks to a *different* model name, and why this design
-  doesn't use them. A key can only fall back to a model it may call
-  directly, and every key can call every model, so a separate burst model
-  would be callable by name.
+- [Routing](https://docs.litellm.ai/docs/routing): `order` (deployment
+  priority) and how a failed `order: 1` request moves to `order: 2`;
+  `max_parallel_requests`, the per-deployment cap (a request over it fails
+  at once with a `429` the router handles like any other, without cooling
+  the deployment down); and "When are deployments cooled down?", why the
+  router rests AWS briefly after a `503`.
+- [Dynamic rate limiting](https://docs.litellm.ai/docs/proxy/dynamic_rate_limit):
+  the per-key limiter (`dynamic_rate_limiter_v3`, `borrow_idle_capacity`).
+- [Fallbacks](https://docs.litellm.ai/docs/proxy/reliability): fallbacks to
+  a *different* model name, and why this design doesn't use them. A key
+  can only fall back to a model it's allowed to call directly, so a
+  separately named burst model would be callable by name.
