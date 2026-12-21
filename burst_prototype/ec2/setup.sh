@@ -46,7 +46,7 @@ cat > "$T/gpu.json" <<J
 J
 ec2_role "$ROLE" "$T/gpu.json"
 
-log "Role ${FD_ROLE} (the front door: may launch the GPU server, nothing else)"
+log "Role ${FD_ROLE} (the front door: may launch the GPU server and save its event log)"
 types_json="$(printf '%s\n' $INSTANCE_TYPES | jq -R . | jq -cs .)"
 cat > "$T/fd.json" <<J
 {"Version":"2012-10-17","Statement":[
@@ -62,6 +62,7 @@ cat > "$T/fd.json" <<J
   "arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_CERT_PARAM}","arn:aws:ssm:*:${ACCOUNT_ID}:parameter${FD_TLSKEY_PARAM}"]},
  {"Effect":"Allow","Action":["scheduler:CreateSchedule","scheduler:DeleteSchedule"],"Resource":"arn:aws:scheduler:*:${ACCOUNT_ID}:schedule/${SCHED_GROUP}/*"},
  {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/*"},
+ {"Effect":"Allow","Action":"s3:PutObject","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/events.jsonl"},
  {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::${PREFIX}-${ACCOUNT_ID}-*"}
 ]}
 J

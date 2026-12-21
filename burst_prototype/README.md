@@ -127,8 +127,9 @@ What bursting changes is where a request can be processed:
   ([AWS data privacy FAQ](https://aws.amazon.com/compliance/data-privacy-faq/)).
 - **What's kept on AWS:** no prompts or answers. Both hops (gateway → GPU
   proxy → GPU server) are encrypted, the GPU proxy logs only each request's
-  time, path, status and duration, vLLM runs without request logging, and
-  the GPU server's disk is deleted with the server. Usage records stay in
+  time, path, status and duration (kept on the proxy and in the Ohio S3
+  bucket), vLLM runs without request logging, and the GPU server's disk is
+  deleted with the server. Usage records stay in
   the gateway's database on campus, as today.
 - **Who can get in:** people with admin access to the AWS account (NetID
   login) can log in to the servers.
@@ -218,9 +219,11 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 
 - **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU server hours per
   calendar month (40, about $135–210). Before each launch the GPU proxy
-  adds up this month's hours from its own log; once they're used up it
+  adds up this month's hours from its event log; once they're used up it
   launches nothing more until the next month, and overflow stays on the
-  pilot. A server launched near the cap only gets the hours left, so the
+  pilot. The log is copied to S3 every minute, so the count survives
+  rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
+  the log back. A server launched near the cap only gets the hours left, so the
   cap is overshot by an hour at most. To change it, edit `ec2/ec2.env`, then
   `./setup.sh && ./frontdoor.sh update`.
 - Deletes itself after 20 minutes with no requests. A server whose vLLM
@@ -301,7 +304,8 @@ What these steps build, and why:
    `setup.sh` creates:
    - **Permission roles.** The GPU server may only read the model files,
      the image and the API key. The GPU proxy may only launch the GPU sizes
-     listed in `ec2.env`, tagged as this project's. A third role lets an
+     listed in `ec2.env`, tagged as this project's, and write its event
+     log to the bucket. A third role lets an
      AWS schedule delete a server that hangs.
    - **A fixed IP** for the GPU proxy, so the gateway config never changes.
    - **A certificate** for the GPU proxy. The gateway keeps a copy and
@@ -354,9 +358,20 @@ gateway config stops pointing at it, or overflow hangs until it times out.
   on AWS or refused (asleep, starting or over the cap).
 - `./frontdoor.sh check`: current state, last launch result, and GPU hours
   used and left this month.
-- `./frontdoor.sh logs`: the GPU proxy's log, including each zone tried.
+- `./frontdoor.sh logs`: the GPU proxy's program log, including each zone
+  tried. It's only on the proxy and is lost if the proxy is rebuilt.
 - `./logs.sh`: the GPU server's boot log, vLLM log and GPU memory.
 - `./status.sh`: what's running and when it gets deleted.
+
+Where the events are kept: one file for all regions, since the one GPU
+proxy does every launch and records the region and zone on each line. The
+proxy writes it to its own disk and copies it every minute to the Ohio
+bucket, and a rebuilt proxy starts by fetching it back. To read the raw
+file (one JSON line per event, no prompts or answers):
+
+```bash
+aws s3 cp s3://badgerinfer-burst-$(aws sts get-caller-identity --query Account --output text)-us-east-2/frontdoor/events.jsonl - | tail -20
+```
 
 A request with the wrong API key gets a `401` and isn't logged as an event.
 If the gateway sends overflow but `events` shows no refusals, check
