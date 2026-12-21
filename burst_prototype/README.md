@@ -18,15 +18,14 @@ users ──▶ gateway ────┤
                            about $10/month       $3.36–5.27/hour while running
 ```
 
-The gateway prioritizes on-premises inference and uses AWS as additional
-serving capacity. Users continue to access the model through the same API
-endpoint and cannot address the AWS instance directly. Offering additional
-cloud-hosted models by name is a separate use of AWS
-("below").
+1. The gateway sends each request to the on-premises GPUs first.
+2. When they are full, it sends the request to the GPU proxy, a small
+   always-on EC2 instance (its scripts are named `frontdoor`).
+3. The GPU proxy launches a GPU instance when overflow arrives and forwards
+   requests to it.
 
-A lightweight EC2 instance, the GPU proxy (its scripts are named
-`frontdoor`), manages GPU provisioning and proxies requests to the AWS vLLM
-endpoint.
+Users call the same API endpoint and model name throughout, and cannot
+reach the AWS instance directly.
 
 ## Routing and autoscaling
 
@@ -93,8 +92,7 @@ charges such as data transfer. The current 40-hour limit is an initial
 testing configuration, not a proposed production budget.
 
 Cost controls include automatic instance termination, maximum instance
-lifetime, a monthly GPU-hour limit, and AWS Budget alerts
-("details").
+lifetime, a monthly GPU-hour limit, and AWS Budget alerts.
 
 Instances carry UW–Madison's approved cost allocation tags
 ([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
@@ -358,7 +356,7 @@ GPU shows `"gpu": null` and the reason in `last_launch_result`. Then:
 `selftest` calls through the GPU proxy like the gateway does and should
 say `200 ... answered by AWS`. `test.sh` calls vLLM on the GPU server
 itself, skipping the GPU proxy, and prints tokens/s, which should be close
-to the pilot's (see "measurements").
+to the pilot's.
 
 To stop: `./stop.sh`, or leave it to delete itself after 20 idle minutes.
 `./frontdoor.sh down` also removes the GPU proxy; only do that after the
