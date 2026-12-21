@@ -99,18 +99,18 @@ buckets and the ECR repos.
 
 ### Who pays for AWS
 
-Not decided, and nothing is built. It matters from the start: during the
-first BadgerInfer buildout the campus side will have only a few GPU nodes
-and is expected to be short of capacity, so AWS will carry real load and
-the GPU-hour limit will be set well above the 40 hours used for testing.
-Every 100 GPU hours a month is about $340–530.
+Not decided, and nothing is built. It has to be billed back: demand is
+effectively unlimited, and during the first BadgerInfer buildout the campus
+side will have only a few GPU nodes and is expected to be short of
+capacity. AWS will carry real load, and the GPU-hour limit will be set well
+above the 40 hours used for testing. Every 100 GPU hours a month is about
+$340–530.
 
-Not billing it back at all, and treating it as a cost of running the
-service, is the simplest option, but it gets expensive as the limit rises.
+GPU cost follows the tokens served closely enough that a split by tokens is
+fair in amount. Two things have to be chosen: whose tokens count, and how
+owning nodes changes a team's share.
 
-If it is split between teams, GPU cost follows the tokens served closely
-enough that a split by tokens is fair in amount. The real choice is whose
-tokens count:
+**Whose tokens count:**
 
 | Split the month's AWS bill by | Who ends up paying | How fair |
 |---|---|---|
@@ -119,23 +119,38 @@ tokens count:
 | Tokens used while a GPU server was running, whichever server answered | Teams active during the busy periods, by how much they used then | Charges only for the hours that cost money, and not by luck. Use at quiet times is free however heavy |
 | Tokens above a team's fair share while the pilot is full | The heavy users who caused the overflow | Closest to "whoever caused it pays". Needs the overflow to be its own model that users call by name, which we ruled out: the AWS server must never be callable directly |
 
-Recommended if it's billed back: the third, split by use during the hours
-AWS was running. It needs no change to the routing. The GPU proxy's event
-log has the start and end of every GPU run, and the gateway's spend logs
-have each team's tokens by time. A small script would combine them each
-month; it isn't written.
+Recommended: the third, use during the hours AWS was running. It needs no
+change to the routing, and the data exists: the GPU proxy's event log has
+the start and end of every GPU run, and the gateway's spend logs have each
+team's tokens by time.
 
-Two related rules that work with any of these:
+**Weighting by nodes owned.** A team that owns campus nodes has already
+paid for capacity, so it should be charged only for use beyond what its own
+nodes provide. For each period AWS was running:
 
-- Whatever is split is the whole AWS bill, so the $15–20 paid every month
-  and the 27 minutes each start costs (starting up, then idling before
-  shutdown) are shared in the same proportions.
-- Charging GPU owners for using more than the GPUs they contributed is a
-  separate rule that can sit on top.
+1. A team's allowance is its share of the campus nodes times the tokens
+   the campus GPUs served in that period. A team with no nodes has none.
+2. Its chargeable use is its tokens in that period minus its allowance,
+   and never below zero.
+3. The period's AWS cost is split in proportion to chargeable use.
+
+Example: in one period the campus GPUs serve 10M tokens and AWS 4M. Team A
+owns half the nodes and uses 6M, so 5M is covered and 1M is chargeable.
+Team B owns none and uses 6M, all chargeable. Team C owns a quarter and
+uses 2M, under its 2.5M allowance, so nothing is chargeable. A pays one
+seventh of that period's cost and B six sevenths.
+
+Still to decide: who gets the allowance for centrally funded nodes (nobody,
+or every team equally), and whether an owner's unused allowance carries
+over between periods.
+
+What gets split is the whole AWS bill, so the $15–20 paid every month and
+the 27 minutes each start costs (starting up, then idling before shutdown)
+are shared in the same proportions. A small monthly script would do all of
+this from the two logs; it isn't written.
 
 Revisit after a semester of real bursts: the logs will show how often AWS
-ran, what it cost and which teams were active. If the cost is significant
-and a few groups clearly cause it, that's the case for the fourth option.
+ran, what it cost and which teams were active.
 
 ## Data handling
 
