@@ -142,7 +142,7 @@ for r in $REGIONS; do
 
   # Prerequisites from ../sagemaker.
   aws s3 ls "s3://${BUCKET}/${WEIGHTS_DIR}/config.json" >/dev/null 2>&1 \
-    && echo "  weights: ok" || echo "  weights: MISSING in s3://${BUCKET}/${WEIGHTS_DIR}/ (see RUNBOOK)"
+    && echo "  weights: ok" || echo "  weights: MISSING in s3://${BUCKET}/${WEIGHTS_DIR}/ (see burst_prototype/README.md)"
   aws ecr describe-images --repository-name "$ECR_REPO" --image-ids "imageTag=${VLLM_TAG}" >/dev/null 2>&1 \
     && echo "  image: ok" || echo "  image: MISSING ${IMAGE} (run ../sagemaker/02_image.sh with REGION=${R})"
   q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --query Quota.Value --output text 2>/dev/null || echo '?')"

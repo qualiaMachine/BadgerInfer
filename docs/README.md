@@ -15,11 +15,7 @@ don't need any of this. They start from the
 | [Usage Policy](usage-policy.md) | The interim policy users agree to |
 | [B300 capacity simulation](../capacity_sim/b300/SIM_README.md) | Simulated requests per DGX B300 node for Qwen and DeepSeek (NVIDIA AIConfigurator, renamed AISimulate), with every setting, script and raw output. The numbers behind the capacity slide in the ACORC deck |
 | [Pilot capacity benchmark](../capacity_bench/pilot/BENCH_README.md) | Measures how many requests at once the pilot models serve, with the same request types as the B300 simulation, and writes a full report per run |
-| [Cloud bursting to AWS](../burst_prototype/README.md) | Sending `qwen4-35b-a3b` overflow to an on-demand AWS GPU server: how it works, status, costs, what's left before production. Start here |
-| [Cloud bursting: findings](../burst_prototype/FINDINGS.md) | What was tried (SageMaker, EC2, Bedrock), what AWS allowed, capacity tests and measurements |
-| [Burst prototype: EC2](../burst_prototype/ec2/RUNBOOK.md) | Running the AWS side: setup, starting and stopping, logs, keeping it in step with the pilot, key rotation |
-| [Burst prototype: gateway](../burst_prototype/gateway/GATEWAY.md) | The gateway side: LiteLLM config, fairness, testing, switching production on |
-| [Burst prototype: SageMaker](../burst_prototype/sagemaker/RUNBOOK.md) | Earlier prototype: scale-to-zero SageMaker endpoint. Works, but AWS had no GPU capacity for it (see findings) |
+| [Cloud bursting to AWS](../burst_prototype/README.md) | Sending `qwen4-35b-a3b` overflow to an on-demand AWS GPU server: how it works, status, costs, what's left before production, running it, gateway config, and what was tried |
 
 ## Cluster guide
 

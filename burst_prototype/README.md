@@ -1,112 +1,417 @@
 # Cloud bursting to AWS
 
 When the pilot's GPUs are full, the gateway sends the extra requests for
-`qwen4-35b-a3b` to a GPU server in AWS running the same model, the same
-weights and the same vLLM settings. The AWS server only exists while it's
-needed and deletes itself when idle, so we pay by the hour of use, plus
-about $20 a month to keep it ready.
+`qwen4-35b-a3b` to a GPU server in AWS running the same model, weights and
+vLLM settings. The AWS server only exists while it's needed and deletes
+itself when idle, so we pay by the hour of use, plus about $20 a month to
+keep it ready.
 
 **Status (Dec 21, 2026): works, not in production.** Tested end to end on
 the real gateway with a hidden test model: overflow was answered on AWS.
 Real `qwen4-35b-a3b` traffic doesn't use it yet. See
-[What's left before production](#whats-left-before-production).
+[Before production](#before-production).
+
+Contents: [How it works](#how-it-works) ·
+[Costs and billing](#costs-and-billing) ·
+[Before production](#before-production) ·
+[Running the AWS side](#running-the-aws-side) ·
+[Gateway setup](#gateway-setup) ·
+[What was tried](#what-was-tried) · [Files](#files)
 
 ## How it works
 
 ```
-                      ┌──▶ pilot GPUs (on-prem, Run:ai) ── always tried first
+                      ┌──▶ pilot GPUs (on-prem) ─────────── always tried first
 users ──▶ gateway ────┤
          (LiteLLM)    └──▶ front door (AWS, always on) ──▶ GPU server (AWS, on demand)
 ```
 
-1. Every request goes to the pilot first. When the pilot already has 16
-   requests in flight, the gateway sends the next one to AWS instead.
-2. In AWS, the gateway only talks to the **front door**, a tiny always-on
-   server with a fixed IP. If the GPU server is up, the front door passes
-   the request through. If not, it says "not ready" at once and the gateway
-   puts the request back in the pilot's queue, as happens today.
-3. Three of those "not ready" requests within two minutes make the front
-   door launch a **GPU server**. It's ready about 7 minutes later. From then
-   on, overflow is answered on AWS.
-4. After 20 minutes with no requests, the GPU server deletes itself.
+1. **Pilot first.** While the pilot has fewer than 16 requests in flight,
+   it takes every request.
+2. **Then AWS.** At 16, the gateway sends the next request to the **front
+   door**, a tiny always-on AWS server with a fixed IP. If the GPU server is
+   up, the front door passes the request through.
+3. **Otherwise back to the pilot.** If the GPU server is asleep, starting,
+   or AWS had none free, the front door says "not ready" in well under a
+   second and the request waits in the pilot's queue, as it does today.
+4. **Waking.** Three "not ready" requests within 2 minutes make the front
+   door launch a GPU server. It's ready about 7 minutes later; from then on
+   overflow is answered on AWS.
+5. **Sleeping.** After 20 minutes with no requests, the GPU server deletes
+   itself.
 
-Users don't choose any of this and can't call AWS directly: they ask for
-`qwen4-35b-a3b` as always. Fairness between keys stays with the gateway's
-existing rate limiter.
+What users notice: during a spike, fewer long waits once AWS is up. AWS
+answers start about 1 s later than the pilot's (extra network hops) and
+stream at a similar speed. No new errors: anything AWS can't take waits for
+the pilot. The first 7–10 minutes of a spike aren't helped. On days AWS has
+no GPU free, nothing changes from today.
 
-## What users notice
+Users can't call AWS directly. It has no model name of its own, only extra
+entries under `qwen4-35b-a3b`; the front door only lets in the gateway's IP
+and needs an API key only the gateway has. Fairness between keys stays with
+the gateway's existing per-key rate limiter.
 
-- During a spike, fewer long waits once AWS is up. Answers from AWS start
-  about 1 second later than the pilot's (the extra network hops) and stream
-  at a similar speed.
-- No new errors. Anything AWS can't take waits for the pilot, as now.
-- The first 7–10 minutes of a spike aren't helped, while AWS starts.
-- On some days AWS has no GPU of this type free anywhere we look. Then
-  nothing changes for users: the pilot handles everything, as today.
-
-## Costs
+## Costs and billing
 
 | What | Cost |
 |---|---|
 | GPU server, while running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
-| Always on: front door, its fixed IP, model weights and image in 3 regions | About $15–20/month |
+| Always on: front door, fixed IP, weights and image in 3 regions | About $15–20/month |
 
-A start that finds no GPU free costs nothing. `./frontdoor.sh events`
-reports GPU hours and their cost. Everything is in a separate AWS account
+A start that finds no GPU costs nothing. `./frontdoor.sh events` reports GPU
+hours and their cost. Everything is in its own AWS account
 (`doit-rci-model-gateway`), so that account's bill is the whole cost.
 
-Billing back: AWS cost isn't proportional to tokens, because of the fixed
-cost and the per-start overhead. One workable split: treat the fixed cost
-as service overhead, and divide each burst's GPU cost by each team's share
-of the tokens AWS answered during it. The front door's log gives each
-burst's start and end; the gateway's logs say which requests AWS answered.
-Not built yet.
+**Billing back.** AWS cost isn't proportional to tokens, because of the
+fixed cost and the per-start overhead. One workable split: fixed cost as
+service overhead, and each burst's GPU cost divided by each team's share of
+the tokens AWS answered during it. The front door's log gives each burst's
+start and end; the gateway's spend logs show which requests AWS answered
+(their `api_base` is the front door's IP). Not built yet.
 
-AWS resources are tagged with UW–Madison's approved billing tags
-([KB 72454](https://kb.wisc.edu/72454)): `Project=badgerinfer-burst`,
-`Role` (`frontdoor` or `gpu`), `Name`, and `Model` on GPU servers. Not yet
-tagged: the GPU servers' disks, the S3 buckets and the ECR repos.
+**Tags.** Billing tags must come from UW–Madison's approved list
+([KB 72454](https://kb.wisc.edu/72454), case-sensitive). Servers carry
+`Project=badgerinfer-burst`, `Role` (`frontdoor` or `gpu`) and `Name`; GPU
+servers also `Model`. Not yet tagged: the GPU servers' disks, the S3
+buckets and the ECR repos.
 
-## What's left before production
+## Before production
 
-1. **Rotate the burst API key.** The test key was shown in a chat
-   transcript. Steps: [ec2/RUNBOOK.md](ec2/RUNBOOK.md#rotating-the-api-key).
-2. **Switch the real model over.** Add the AWS entries to `qwen4-35b-a3b` in
-   the gateway config and remove the test model:
-   [gateway/GATEWAY.md, step 4](gateway/GATEWAY.md#step-4-production).
+1. **Rotate the API key.** The test key was shown in a chat transcript
+   ([Rotating the API key](#rotating-the-api-key)).
+2. **Switch the real model over** and remove the test model
+   ([Production](#5-production)).
 3. **Pin the gateway's LiteLLM version.** `se-litellm` builds from
-   `main-stable`. This design relies on LiteLLM's routing behaviour, checked
-   on 1.113.4 and 1.114.0; an unplanned upgrade could change it.
-4. **Keep AWS in step with the pilot.** When the pilot's vLLM image, its
-   arguments or the weights change, update `ec2/ec2.env` and copy the new
-   weights to every region. Nothing checks this automatically; if they
-   drift, users get a slightly different model depending on which server
-   answers.
+   `main-stable`. This relies on LiteLLM's routing, checked on 1.113.4 and
+   1.114.0; an unplanned upgrade could change it.
+4. **Keep AWS in step with the pilot.** When the pilot's vLLM image,
+   arguments or weights change, AWS must change too
+   ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
+   checks this; if they drift, answers differ depending on which server
+   responds.
 5. **Alerts.** Nobody is told when bursts happen, fail to find a GPU, or
-   cost more than expected. At minimum, set up the AWS budget email
-   (`sagemaker/00_budget.sh`) and look at `./frontdoor.sh events` weekly.
-6. **Decide who runs the AWS side:** quota requests, key rotation, image
-   updates, and looking into failed starts.
+   cost more than expected. At minimum, set up the budget email
+   (`sagemaker/00_budget.sh`) and check `./frontdoor.sh events` weekly.
+6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
+   failed starts.
 7. **Campus network, later.** When the gateway moves to the Research
-   Backbone Network, its traffic to the front door needs explicit ACL
-   entries in both directions from Network Services:
-   [GATEWAY.md, step 1](gateway/GATEWAY.md#step-1-let-the-gateway-in).
+   Backbone Network, its traffic to the front door needs ACL entries in
+   both directions ([step 1](#1-let-the-gateway-in)).
 
-Known limits that production doesn't fix:
+Limits that production doesn't fix:
 
 - **GPUs aren't guaranteed.** This GPU type is scarce: most launch attempts
   in Dec 2026 found none free. Each start tries 3 sizes in 3 regions, on
-  demand and then spot. If bursting must work on known busy weeks, reserve
-  capacity for them ([FINDINGS.md](FINDINGS.md#reserved-capacity)).
-- **Larger models need multi-GPU servers.** A request to raise the GPU
-  quota to 192 vCPUs per region (enough for 8-GPU servers) is pending.
+  demand then spot. For known busy weeks, reserved capacity is the fix
+  ([What was tried](#what-was-tried)).
+- **Larger models need multi-GPU servers.** A quota raise to 192 vCPUs per
+  region (enough for 8-GPU servers) is pending.
 
-## The docs
+## Running the AWS side
 
-| Doc | For |
+Everything runs from AWS CloudShell in the burst account, in
+`~/BadgerInfer/burst_prototype/ec2`. Settings are in `ec2/ec2.env`. No
+secrets are in this repo: the API key, TLS key and gateway IP live in AWS
+(SSM Parameter Store).
+
+### What keeps it from running up a bill
+
+- Deletes itself after 20 idle minutes (a broken start counts as idle).
+- Deletes itself 4 hours after boot regardless (`./extend.sh 2` pushes that
+  to 2 hours from now); an AWS schedule deletes it 10 minutes later if the
+  server hangs.
+- Shuts down nightly at 2:00 Central.
+- Shutting down deletes the server and its disk. Only one runs at a time.
+- The front door may only launch the `g7e` sizes in `INSTANCE_TYPES`,
+  tagged as this project's.
+- Budget email, if set up with `sagemaker/00_budget.sh`.
+
+### One-time setup
+
+1. **CloudShell.** Log in to the AWS account, open **CloudShell** (the `>_`
+   icon), then:
+   ```bash
+   git clone https://github.com/qualiaMachine/BadgerInfer.git ~/BadgerInfer; cd ~/BadgerInfer/burst_prototype/sagemaker
+   ```
+   Set `REGION` and `ALERT_EMAIL` in `burst.env`.
+2. **Budget, bucket and image** (once per region, setting `REGION` each
+   time):
+   ```bash
+   ./00_budget.sh && ./01_iam.sh && ./02_image.sh
+   ```
+   `01_iam.sh` makes the S3 bucket and ECR repo; `02_image.sh` copies the
+   pilot's pinned vLLM image into ECR.
+3. **Weights**, from the cluster's shared-models storage so AWS gets exactly
+   what the pilot serves. `./creds.sh uploader` prints 1-hour upload
+   credentials. Start a workspace in the `shared-models` project with image
+   `amazon/aws-cli:latest` and the `shared-model-repository-project-3w4iu`
+   PVC mounted at `/mnt/shared-models`, paste the credentials into its
+   shell, then:
+   ```bash
+   aws s3 sync /mnt/shared-models/qwen4-35b-a3b-nvfp4 s3://$BUCKET/qwen4-35b-a3b-nvfp4/
+   ```
+   Delete the workspace afterwards. Other regions copy from Ohio instead
+   ([Adding a region](#adding-a-region)).
+4. **GPU quota.** **Service Quotas > Amazon EC2 > Running On-Demand G and VT
+   instances**, and **All G and VT Spot Instance Requests**, at least 32
+   vCPUs each (the largest size, `g7e.8xlarge`) in every region.
+5. **Setup and front door:**
+   ```bash
+   cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh && ./frontdoor.sh up && ./frontdoor.sh check
+   ```
+   `setup.sh` makes the roles, fixed IP, certificate, firewalls and API key,
+   and checks weights, image and quota per region (fix anything marked
+   MISSING). `frontdoor.sh up` launches the front door (about 2 min).
+   `"gpu": null, "ready": false` is the normal resting state.
+
+Re-run `./setup.sh && ./frontdoor.sh update` after changing `ec2.env` or
+any script.
+
+### Testing
+
+Launch a GPU server and wait until it's ready:
+
+```bash
+cd ~/BadgerInfer/burst_prototype/ec2 && ./frontdoor.sh wake && until ./frontdoor.sh check | grep -q '"ready": true'; do sleep 20; done; echo READY
+```
+
+That prints nothing until it's ready (7–10 min), then `READY`. Still silent
+after 15 minutes: Ctrl+C and `./frontdoor.sh check`. A launch that found no
+GPU shows `"gpu": null` and the reason in `last_launch_result`. Then:
+
+```bash
+./frontdoor.sh selftest && ./test.sh && ./test.sh long
+```
+
+`selftest` calls through the front door like the gateway does and should
+say `200 ... answered by AWS`. `test.sh` calls vLLM directly and prints
+tokens/s (Dec 17: 135 short, 154 long, close to the pilot).
+
+To stop: `./stop.sh`, or leave it to delete itself after 20 idle minutes.
+`./frontdoor.sh down` also removes the front door; only do that after the
+gateway config stops pointing at it, or overflow hangs until it times out.
+
+### Day to day
+
+- `./frontdoor.sh events`: the last 30 days (`events 7` for 7). Wakes and
+  whether they got a GPU, zones with none, cold starts, GPU hours and cost,
+  requests answered on AWS or refused while it was asleep or starting.
+- `./frontdoor.sh check`: current state and last launch result.
+- `./frontdoor.sh logs`: the front door's log, including each zone tried.
+- `./logs.sh`: the GPU server's boot log, vLLM log and GPU memory.
+- `./status.sh`: what's running and when it gets deleted.
+
+A request with the wrong API key gets a `401` and isn't logged as an event.
+If the gateway sends overflow but `events` shows no refusals, check
+`BURST_VLLM_API_KEY` in `se-litellm` first.
+
+### Updating to match the pilot
+
+1. Match the pilot's `qwen4-35b-vllm` workload: `VLLM_ARGS` in
+   `ec2/ec2.env`, and `VLLM_TAG` in both `ec2/ec2.env` and
+   `sagemaker/burst.env`.
+2. New image: `sagemaker/02_image.sh` in each region. New weights: upload
+   to Ohio as in setup step 3, then copy to the other regions as in
+   [Adding a region](#adding-a-region).
+3. `./setup.sh && ./frontdoor.sh update`, then `./stop.sh` so the next
+   launch uses it.
+
+### Rotating the API key
+
+```bash
+cd ~/BadgerInfer/burst_prototype/ec2 && for r in $(grep '^REGIONS=' ec2.env | cut -d'"' -f2); do aws ssm delete-parameter --region $r --name /badgerinfer-burst/vllm-api-key; done; ./setup.sh && ./frontdoor.sh update
+```
+
+That makes a new key in every region and restarts the front door with it.
+A running GPU server keeps the old key until it stops (`./stop.sh`). Then
+update `BURST_VLLM_API_KEY` in `se-litellm` and re-run its `deploy:vm` job.
+Do both close together: until they match, overflow gets a `401`, and
+whether the gateway then falls back to the pilot is untested.
+
+### Adding a region
+
+For example Virginia (`us-east-1`), already done. Bucket and image from the
+SageMaker scripts, weights copied from Ohio (about $1):
+
+```bash
+cd ~/BadgerInfer/burst_prototype/sagemaker && sed -i 's/^REGION=.*/REGION=us-east-1/' burst.env && ./01_iam.sh && ./02_image.sh && A=$(aws sts get-caller-identity --query Account --output text) && aws s3 sync s3://badgerinfer-burst-$A-us-east-2/qwen4-35b-a3b-nvfp4/ s3://badgerinfer-burst-$A-us-east-1/qwen4-35b-a3b-nvfp4/ --source-region us-east-2 --region us-east-1 && sed -i 's/^REGION=.*/REGION=us-east-2/' burst.env
+```
+
+Request the GPU quotas there, add the region to `REGIONS` in `ec2.env`, then
+`./setup.sh && ./frontdoor.sh update`. Launches skip a region until its
+weights are there.
+
+## Gateway setup
+
+### 1. Let the gateway in
+
+The front door's firewall needs the gateway's **outbound** IP, the address
+its requests come from (`curl -s https://ifconfig.me` on the gateway VM, or
+ask the service team). In CloudShell:
+
+```bash
+cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh --gateway "x.x.x.x/32"
+```
+
+It should print `port 443 open to: x.x.x.x/32`. The IP is stored in AWS,
+not in this repo.
+
+When the gateway moves to the Research Backbone Network (not yet, Dec
+2026), the RBN's stateless ACLs need both directions from Network Services:
+gateway → front door IP on TCP 443, and front door IP from TCP source port
+443 → gateway.
+
+### 2. Certificate and key in `se-litellm`
+
+- **Certificate** (public): copy the output of `./frontdoor.sh cert` into
+  `config/burst-frontdoor-cert.pem`, and add to the `Dockerfile` after the
+  config copy:
+  `COPY config/burst-frontdoor-cert.pem /app/burst-frontdoor-cert.pem`
+- **API key** (secret): print it in CloudShell and paste it straight into
+  GitLab as a **Protected** and **Masked** CI/CD variable
+  `BURST_VLLM_API_KEY`:
+  ```bash
+  aws ssm get-parameter --region us-east-2 --name /badgerinfer-burst/vllm-api-key --with-decryption --query Parameter.Value --output text
+  ```
+  Then add `BURST_VLLM_API_KEY=${BURST_VLLM_API_KEY}` to the `.env` block
+  in the `deploy:vm` job of `.gitlab-ci.yml`.
+
+### 3. The config
+
+Three entries share the model name and are tried in `order`:
+
+```yaml
+  - model_name: qwen4-35b-a3b        # 1. the pilot, as now, capped
+    litellm_params:
+      ...                            # unchanged
+      tpm: 50000
+      order: 1
+      max_parallel_requests: 16
+  - model_name: qwen4-35b-a3b        # 2. AWS, through the front door
+    litellm_params:
+      model: hosted_vllm/qwen4-35b-a3b
+      api_base: https://<front door IP>/v1
+      api_key: os.environ/BURST_VLLM_API_KEY
+      ssl_verify: /app/burst-frontdoor-cert.pem
+      tpm: 25000
+      order: 2
+  - model_name: qwen4-35b-a3b        # 3. the pilot again, uncapped
+    litellm_params:
+      model: <same as entry 1>
+      api_base: <same as entry 1>
+      api_key: <same as entry 1>
+      order: 3
+```
+
+Each entry also gets `model_info: access_groups: ["general"]` like the
+other models.
+
+Why these numbers:
+
+- **`max_parallel_requests: 16`:** the pilot runs 8 requests at once; 16
+  lets 8 more queue briefly before AWS takes the rest. It counts per
+  gateway worker, and `se-litellm` runs one.
+- **`tpm`:** the rate limiter treats the model's capacity as the sum,
+  75,000 tokens a minute, and starts sharing fairly at about two-thirds of
+  that. AWS is counted at half its real speed so that, with AWS asleep, fair
+  sharing starts near what the pilot alone can do (about 54,000). Counting
+  it in full would let heavy users crowd out light ones until AWS is up.
+- **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
+  `ssl_verify`, so it would reject the front door's certificate. Same API
+  underneath; checked to send and return the same thing (image inputs not
+  checked).
+- **No separate model name with fallbacks:** a key can only fall back to a
+  model it may call directly, so a separately named burst model would be
+  callable by name.
+
+### 4. Test with one user
+
+Use a hidden copy so real traffic isn't touched: the same three entries
+under `model_name: qwen4-35b-a3b-burst-test`, with
+`access_groups: ["burst-test"]` instead of `general`, and
+`max_parallel_requests: 1` so a second request at the same moment
+overflows. Only teams given `burst-test` (or admins with
+`all-proxy-models`) can see it:
+
+```powershell
+python scripts\provision_gateway_keys.py --set-models <your team> --models general burst-test --overwrite --apply
+```
+
+With AWS up (see [Testing](#testing)), and within 20 minutes of `READY`,
+from PowerShell on campus or GlobalProtect with your own gateway key:
+
+```powershell
+$env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <front door IP>
+```
+
+It sends 4 requests at once and labels who answered. Expected, and the
+Dec 21 result: 1 `pilot` and 3 `AWS`, all `200`. With `--rounds 20 --every
+30` after `./stop.sh`, it shows the wake: all `pilot` at first, `AWS` from
+about 8 minutes in (passed locally; not yet run on the real gateway).
+
+Afterwards, remove the test entries and the `burst-test` group from your
+team.
+
+### 5. Production
+
+Add `order: 1` and `max_parallel_requests: 16` to the existing
+`qwen4-35b-a3b` entry, and add entries 2 and 3. Merge. Keys and users don't
+change anything.
+
+To turn bursting off, delete entry 2. Don't take the front door down while
+the config points at it: requests would hang until they time out.
+
+To see what the pilot kept versus AWS, use the gateway's spend logs:
+`api_base` is the front door's IP when AWS answered.
+
+## What was tried
+
+The model's weights are 47 GB (NVFP4), so it needs a single GPU over 48 GB
+(the pilot's RTX PRO 6000 96 GB, `g7e` in AWS; or an H100 80 GB) or several
+smaller GPUs. AWS had to serve the *same* model, so answers don't depend on
+which server responds.
+
+| Option | Outcome |
 |---|---|
-| [FINDINGS.md](FINDINGS.md) | What was tried (SageMaker, EC2, Bedrock), what AWS allowed, measurements, and why EC2 won |
-| [ec2/RUNBOOK.md](ec2/RUNBOOK.md) | Running the AWS side: setup, starting, stopping, logs, key rotation |
-| [gateway/GATEWAY.md](gateway/GATEWAY.md) | The gateway side: config, fairness, testing, production switch-over |
-| [sagemaker/RUNBOOK.md](sagemaker/RUNBOOK.md) | The earlier SageMaker attempt. Superseded; its bucket and image are still used |
+| **EC2 server launched on demand** | **Chosen.** Works through the real gateway. GPUs scarce; 7 min cold start |
+| SageMaker scale-to-zero | Abandoned: never got a GPU big enough in 7 attempts over two regions and two accounts (each failure took 15–20 min to report). Also a 60 s per-request limit, 20–30 min cold starts, and the gateway would have needed AWS credentials |
+| Reserved capacity | Not tried. Guaranteed GPUs, paid whether used or not. Worth pricing (Capacity Blocks) for known crunch weeks |
+| Bedrock Custom Model Import | Ruled out: no Qwen4 architecture, no quantized weights, 128K context max |
+| Bedrock's hosted models | Ruled out: different models |
+
+Capacity, Dec 15–21: SageMaker got only small GPUs. EC2 got a `g7e` on 5 of
+10 launch attempts, each trying every zone; the other 5 found none
+anywhere. The last three successes were all in us-west-2d. A single small
+L40S came up within minutes on two accounts, so it's scarcity, not the
+account. There's no AWS API for on-demand capacity; launching is the only
+real test (`./frontdoor.sh wake` costs nothing if none is free).
+
+Measured on EC2: cold start 7 min (boot 0.5, weights from S3 and image in
+parallel 2, vLLM load 4); 135–154 tokens/s for one request, like the pilot;
+through the gateway, AWS first token 0.8–1.6 s against the pilot's 0.3 s.
+
+Account notes: the UW organization blocks IAM users (roles only, 1-hour
+sessions). GPU quotas approved by Dec 21: G and VT 64 vCPUs on demand and 32
+spot in Ohio, Oregon and Virginia; H100 (P) 16 vCPUs in Ohio and Oregon.
+`CASE_CLOSED` on a quota request doesn't mean approved: check the value with
+`aws service-quotas get-service-quota`. CloudShell drops after 20–30 idle
+minutes and its home folder is per region. Not every default subnet gives
+out public IPs, so `start.sh` always asks for one.
+
+Open: how often a GPU is free at busy times; how often AWS reclaims a spot
+server mid-burst; whether reserved capacity is worth it; the billing split.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `ec2/ec2.env` | Settings: regions, instance types, vLLM image and args, timers, wake rules |
+| `ec2/setup.sh` | Roles, firewalls, fixed IP, certificate, API key; checks prerequisites |
+| `ec2/frontdoor.sh` | Front door: `up`, `update`, `check`, `wake`, `selftest`, `events`, `logs`, `cert`, `down` |
+| `ec2/frontdoor.py`, `frontdoor_events.py`, `frontdoor_userdata.sh` | Run on the front door |
+| `ec2/start.sh`, `userdata.sh` | Launch the GPU server (every zone, size, market) and set it up |
+| `ec2/stop.sh`, `extend.sh`, `status.sh`, `logs.sh`, `test.sh` | Stop, extend, inspect and test the GPU server |
+| `ec2/destroy.sh` | Removes everything `ec2/` created |
+| `gateway/burst_test.py` | Overflow test through the gateway |
+| `sagemaker/` | The abandoned SageMaker prototype. Still used: `00_budget.sh`, `01_iam.sh`, `02_image.sh`, `creds.sh` |
