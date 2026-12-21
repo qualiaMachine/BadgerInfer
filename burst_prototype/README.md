@@ -59,6 +59,10 @@ Either limit can be raised for a key that needs it, such as a batch job
 16 concurrent requests on premises, counted across all keys. Requests
 beyond that go to AWS, or queue on premises until AWS is ready.
 
+16 is a starting value and has not been tuned against real traffic. The
+GPU proxy's event log records each launch and the requests AWS then
+served, so the threshold can be adjusted from that record.
+
 ### Examples
 
 | Situation | What happens | Rule that applies |
