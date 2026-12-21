@@ -305,8 +305,8 @@ What these steps build, and why:
    - **Permission roles.** The GPU server may only read the model files,
      the image and the API key. The GPU proxy may only launch the GPU sizes
      listed in `ec2.env`, tagged as this project's, and write its event
-     log to the bucket. A third role lets an
-     AWS schedule delete a server that hangs.
+     log to the bucket. A third role lets an AWS schedule delete a server
+     that hangs.
    - **A fixed IP** for the GPU proxy, so the gateway config never changes.
    - **A certificate** for the GPU proxy. The gateway keeps a copy and
      checks it on every connection, so it knows it's talking to our proxy.
