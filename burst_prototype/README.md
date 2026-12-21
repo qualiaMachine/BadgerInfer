@@ -135,28 +135,9 @@ These approaches are not mutually exclusive. For example, opt-in bursting
 could be combined with usage-based billing and adjustments for hardware
 ownership.
 
-### Hardware ownership
-
-Cost allocation should account for the on-premises capacity contributed by
-participating units. One approach is to allocate AWS costs in proportion to
-each unit's token consumption beyond its share of on-premises serving
-capacity during burst periods.
-
-A suggested calculation, for each burst period:
-
-1. Allowance: the unit's share of on-premises nodes, multiplied by the
-   tokens served on premises during the period.
-2. Chargeable usage: the unit's tokens during the period minus its
-   allowance, with a minimum of zero.
-3. The period's AWS cost is divided in proportion to chargeable usage.
-
-Example: on-premises GPUs serve 10M tokens and AWS serves 4M. Unit A owns
-half the nodes and uses 6M (1M chargeable). Unit B owns none and uses 6M
-(6M chargeable). Unit C owns a quarter and uses 2M (none chargeable). A
-pays one seventh of the period's cost and B six sevenths.
-
-The inputs exist: the GPU proxy logs the start and end of every instance,
-and the gateway logs each team's tokens by time.
+Cost allocation should also account for the on-premises capacity each unit
+contributes, for example by charging a unit only for its usage beyond its
+share of on-premises capacity during burst periods.
 
 Outstanding decisions include:
 
@@ -165,7 +146,8 @@ Outstanding decisions include:
 - Accounting for models with different inference costs.
 - Team-level burst eligibility and spending limits.
 
-Cost recovery is not yet implemented.
+Cost recovery is not yet implemented. The usage data it needs is already
+logged by the gateway and the GPU proxy.
 
 ## Data handling
 
