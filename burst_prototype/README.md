@@ -12,9 +12,9 @@ ready, requests wait in the on-premises queue as they do today. It costs
 $3.36–5.27 per GPU hour while running, plus about $20 a month for the
 always-on GPU proxy and for storing the model files and vLLM image in AWS.
 A monthly GPU-hour limit caps the total. Two decisions remain before
-production: whether to pay for reserved AWS capacity or accept bursting as
-best-effort, since on-demand GPUs were unavailable on half of the launch
-attempts; and which billing model to use for charging the cost back.
+production: whether best-effort AWS capacity is enough or reserved capacity
+is needed for busy periods, and which billing model to use for charging the
+cost back.
 
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
@@ -63,12 +63,13 @@ Measurements from December 15–21, 2026.
 | Time to first token, through the gateway | ~0.3 s | 0.8–1.6 s |
 | Concurrent sequences | 8 | 8 |
 
-GPU availability remains the main limitation. Only 5 of 10 provisioning
-attempts secured a `g7e` instance; the others found none in any zone. Each
-attempt now searches three AWS regions, three instance sizes, and both
-on-demand and Spot capacity. A smaller L40S instance launched within
-minutes in two accounts while `g7e` failed in both, which points to
-scarcity rather than an account limit.
+GPU availability is best-effort. In the first week of testing, 5 of 10
+launch attempts found no `g7e` instance in any zone searched. During that
+week the search was widened to three AWS regions, three instance sizes, and
+both on-demand and Spot capacity, and quota was approved in all three
+regions. Launches on December 21 succeeded within minutes. The sample is
+small and none of it was at a busy time; reserved capacity is the option if
+bursting has to be guaranteed.
 
 Cloud bursting in its current form is better suited to sustained periods of
 elevated demand than short traffic spikes: the first 7–10 minutes of a
