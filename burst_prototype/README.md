@@ -6,15 +6,20 @@ prototype adds capacity from AWS when that happens. The gateway always
 tries the on-premises GPUs first. Once they are full, it sends new requests
 to a GPU instance in AWS running the same model, weights and vLLM
 configuration, so users call the same endpoint and get the same model
-either way. The AWS instance is launched when overflow arrives, is ready
-about 7 minutes later, and shuts down after 20 idle minutes; until it is
-ready, requests wait in the on-premises queue as they do today. It costs
+either way.
+
+The AWS instance is rented on demand, with no reservation or commitment. It
+is launched when overflow arrives, is ready about 7 minutes later, and
+shuts down after 20 idle minutes. Until it is ready, or when AWS has no GPU
+free, requests wait in the on-premises queue as they do today. It costs
 $3.36–5.27 per GPU hour while running, plus about $20 a month for the
 always-on GPU proxy and for storing the model files and vLLM image in AWS.
-A monthly GPU-hour limit caps the total. Running on demand also measures
-how much extra capacity is actually needed, which is the basis for deciding
-later whether to reserve AWS capacity. The one decision needed before
-production is which billing model to use for charging the cost back.
+A monthly GPU-hour limit caps the total.
+
+On-demand GPUs are not guaranteed, but using them first shows how much
+extra capacity BadgerInfer actually needs. Reserving AWS capacity can be
+decided later from that record. The one decision needed before production
+is which billing model to use for charging the cost back.
 
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
