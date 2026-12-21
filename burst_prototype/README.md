@@ -112,23 +112,29 @@ response in progress on AWS, and the user must retry.
 
 ### Common cases
 
-| Case | Per-key limits | Room on premises? | AWS READY? | Where the request goes |
-|---|---|---|---|---|
-| Light load | Pass | Yes | Not asked | On premises |
-| On premises full, AWS READY | Pass | No | Yes | AWS |
-| On premises full, AWS ASLEEP | Pass | No | No | On-premises queue. The third such request within 2 minutes launches a GPU instance |
-| On premises full, AWS STARTING | Pass | No | No | On-premises queue |
-| On premises full, no GPU available on AWS | Pass | No | No | On-premises queue. The launch is retried after 5 minutes if overflow continues |
-| On premises full, monthly GPU-hour limit used up | Pass | No | No | On-premises queue for the rest of the month |
-| One key sends 40 requests at once, model otherwise idle | Pass for 8, 429 for 32 | Yes | Not asked | 8 on premises |
-| That key keeps 8 running past about 50,000 tokens in the minute | 429 | Not asked | Not asked | Refused until the minute ends |
-| Model busy, one key past its token share, the others within theirs | 429 for that key, pass for the others | No | Yes | The others on AWS |
-| A key raised to 24 requests in progress sends 24 at once | Pass | Yes for 16, no for 8 | Either | 16 on premises. The other 8 on AWS if READY; otherwise the on-premises queue, and they launch a GPU instance |
+A request within its key's limits goes where there is room:
 
-One key at the default limits cannot send overflow to AWS: it takes three
-busy keys to pass 16 in progress. A key meant to burst by itself for batch
-work is given a higher request limit, and needs a larger token share to
-keep using AWS once the model is busy.
+| On premises | AWS | The request |
+|---|---|---|
+| Has room | | Runs on premises |
+| Full | READY | Runs on AWS |
+| Full | ASLEEP | Waits on premises. The third one within 2 minutes launches a GPU instance |
+| Full | STARTING | Waits on premises |
+| Full | No GPU available | Waits on premises. The launch is retried after 5 minutes if overflow continues |
+| Full | Monthly GPU-hour limit used up | Waits on premises for the rest of the month |
+
+A request over one of its key's limits gets a 429, wherever there is room:
+
+| The key | Result |
+|---|---|
+| Sends 40 requests at once | 8 run and 32 get a 429 |
+| Is past its token share while the model is busy | 429 until the minute ends. Other keys are not affected |
+| Was raised to 24 requests in progress and sends 24 | All pass. 16 go on premises and 8 overflow, as in the table above |
+
+One key at the default limits cannot overflow to AWS: it takes three busy
+keys to pass 16 in progress. A key meant to burst by itself for batch work
+is given a higher request limit, and needs a larger token share to keep
+using AWS once the model is busy.
 
 Overflow to a READY instance was run through the gateway on December 21.
 The per-key limits were checked on a local LiteLLM gateway with simulated
