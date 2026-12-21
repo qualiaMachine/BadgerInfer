@@ -3,8 +3,11 @@
 
     python3 frontdoor_events.py [events.jsonl] [--days N]
 """
+import calendar
 import collections
 import json
+import os
+import re
 import sys
 import time
 
@@ -34,6 +37,23 @@ hours = sum(e["up_s"] for e in od) / 3600
 cost = sum(e["up_s"] / 3600 * PER_HOUR.get(e.get("type", "g7e.2xlarge"), 5.27) for e in od)
 spot_hours = sum(e["up_s"] for e in spot) / 3600
 
+# This calendar month's GPU hours against the cap in ec2.env (next to this script).
+t = time.gmtime()
+month_start = calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0))
+try:
+    month_ev = [e for e in map(json.loads, open(path)) if e["ts"] >= month_start]
+except FileNotFoundError:
+    month_ev = []
+month_h = sum(e["up_s"] for e in month_ev if e["event"] == "gpu_gone") / 3600
+cap = 0.0
+try:
+    m = re.search(r"^MAX_GPU_HOURS_MONTH=([0-9.]+)", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ec2.env")).read(), re.M)
+    cap = float(m.group(1)) if m else 0.0
+except OSError:
+    pass
+
+print(f"This month: {month_h:.1f} GPU hours (finished runs)" + (f" of a {cap:g}-hour cap" if cap else ", no cap"))
+print()
 print(f"Last {days:g} days (UTC times)")
 print(f"  wakes: {count['launch_start']}   got a GPU: {count['launch_ok']}   no GPU free: {count['launch_failed']}")
 print(f"  GPU hours (finished runs): on demand {hours:.1f} = about ${cost:.0f};  spot {spot_hours:.1f} (price varies, Cost Explorer)")
@@ -57,5 +77,7 @@ for e in ev:
         print(f"  {when(e['ts'])}    ready, {e['cold_start_s'] / 60:.1f} min after launch ({e.get('type', '')} {e.get('market', '')} in {e.get('zone')})")
     elif k == "gpu_unhealthy":
         print(f"  {when(e['ts'])}    vLLM stopped answering on {e['instance']}")
+    elif k == "cap_reached":
+        print(f"  {when(e['ts'])}  MONTHLY CAP REACHED ({e['used_hours']} of {e['cap_hours']:g} h): no more launches this month")
     elif k == "gpu_gone":
         print(f"  {when(e['ts'])}  asleep again, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}")

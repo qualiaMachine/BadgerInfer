@@ -59,8 +59,9 @@ the gateway's existing per-key rate limiter.
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
 | Always on: front door, fixed IP, weights and image in 3 regions | About $15–20/month |
 
-A start that finds no GPU costs nothing. `./frontdoor.sh events` reports GPU
-hours and their cost. Everything is in its own AWS account
+A start that finds no GPU costs nothing. GPU hours are capped at 40 a
+month by default ([monthly cap](#what-keeps-it-from-running-up-a-bill)).
+`./frontdoor.sh events` reports GPU hours and their cost. Everything is in its own AWS account
 (`doit-rci-model-gateway`), so that account's bill is the whole cost.
 
 **Billing back.** AWS cost isn't proportional to tokens, because of the
@@ -90,8 +91,8 @@ buckets and the ECR repos.
    ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
-5. **Alerts.** Nobody is told when bursts happen, fail to find a GPU, or
-   cost more than expected. At minimum, set up the budget email
+5. **Alerts.** Spend is capped, but nobody is told when bursts happen,
+   fail to find a GPU, or hit the monthly cap. At minimum, set up the budget email
    (`sagemaker/00_budget.sh`) and check `./frontdoor.sh events` weekly.
 6. **Decide who runs the AWS side:** quotas, key rotation, image updates,
    failed starts.
@@ -117,6 +118,13 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 
 ### What keeps it from running up a bill
 
+- **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU server hours per
+  calendar month (40, about $135–210). Before each launch the front door
+  adds up this month's hours from its own log; once they're used up it
+  launches nothing more until the next month, and overflow stays on the
+  pilot. A server launched near the cap only gets the hours left, so the
+  cap is overshot by an hour at most. To change it, edit `ec2/ec2.env`, then
+  `./setup.sh && ./frontdoor.sh update`.
 - Deletes itself after 20 idle minutes (a broken start counts as idle).
 - Deletes itself 4 hours after boot regardless (`./extend.sh 2` pushes that
   to 2 hours from now); an AWS schedule deletes it 10 minutes later if the
@@ -194,10 +202,11 @@ gateway config stops pointing at it, or overflow hangs until it times out.
 
 ### Day to day
 
-- `./frontdoor.sh events`: the last 30 days (`events 7` for 7). Wakes and
-  whether they got a GPU, zones with none, cold starts, GPU hours and cost,
-  requests answered on AWS or refused while it was asleep or starting.
-- `./frontdoor.sh check`: current state and last launch result.
+- `./frontdoor.sh events`: this month's GPU hours against the cap, then the
+  last 30 days (`events 7` for 7). Wakes and whether they got a GPU, zones with none, cold starts, GPU hours and cost,
+  requests answered on AWS or refused while it was asleep, starting or over the cap.
+- `./frontdoor.sh check`: current state, last launch result, and GPU hours
+  used and left this month.
 - `./frontdoor.sh logs`: the front door's log, including each zone tried.
 - `./logs.sh`: the GPU server's boot log, vLLM log and GPU memory.
 - `./status.sh`: what's running and when it gets deleted.

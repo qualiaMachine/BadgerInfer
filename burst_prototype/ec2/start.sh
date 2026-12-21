@@ -7,9 +7,18 @@
 # run ./status.sh or ./logs.sh to check on it. Nothing to resume.
 #   ./start.sh              launch and follow the boot
 #   ./start.sh --no-follow  launch and return (what the front door runs)
+#   --hours N               shut down after N hours instead of LIFETIME_HOURS,
+#                           if that's sooner (the front door's monthly cap)
 # Normally the front door starts it on demand; this is for starting by hand.
 source "$(dirname "$0")/common.sh"
-FOLLOW=1; [ "${1:-}" = --no-follow ] && FOLLOW=0
+FOLLOW=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-follow) FOLLOW=0 ;;
+    --hours) shift; [ "${1:-0}" -ge 1 ] 2>/dev/null && [ "$1" -lt "$LIFETIME_HOURS" ] && LIFETIME_HOURS="$1" ;;
+  esac
+  shift
+done
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
 for r in $REGIONS; do

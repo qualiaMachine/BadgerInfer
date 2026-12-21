@@ -9,6 +9,9 @@
   fast instead of hanging. WAKE_REQUESTS such requests within WAKE_WINDOW_S
   seconds launch the GPU server (./start.sh --no-follow). The GPU server
   shuts itself down when idle.
+- Monthly cap: once MAX_GPU_HOURS_MONTH GPU hours are used this calendar
+  month, it launches nothing more until the next month, and each launch is
+  given only the hours left (start.sh --hours).
 
 Every event that matters for judging bursting (launch attempts and their
 result, cold-start time, GPU uptime, requests forwarded or refused) is
@@ -17,10 +20,12 @@ appended as one JSON line to EVENTS. ./frontdoor.sh events summarises it.
 Settings come from ec2.env (the systemd unit sources it). Logs: journalctl -u frontdoor.
 """
 import asyncio
+import calendar
 import collections
 import hmac
 import json
 import logging
+import math
 import os
 import ssl
 import time
@@ -36,6 +41,8 @@ KEY_PARAM = os.environ["KEY_PARAM"]
 WAKE_REQUESTS = int(os.environ.get("WAKE_REQUESTS", "3"))
 WAKE_WINDOW_S = int(os.environ.get("WAKE_WINDOW_S", "120"))
 RETRY_LAUNCH_S = int(os.environ.get("RETRY_LAUNCH_S", "300"))
+LIFETIME_HOURS = int(os.environ.get("LIFETIME_HOURS", "4"))
+MAX_GPU_HOURS_MONTH = float(os.environ.get("MAX_GPU_HOURS_MONTH", "0"))  # 0 = no cap
 SCRIPTS = os.environ.get("SCRIPTS", "/opt/burst/ec2")
 TLS = os.environ.get("TLS_DIR", "/etc/frontdoor-tls")
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "443"))
@@ -73,6 +80,7 @@ class State:
     last_launch_result = ""
     launch_started = 0.0  # when the current GPU server's launch began (0 if started by hand)
     demand = collections.deque()  # times of requests that arrived while asleep
+    cap_logged = ""       # month ("2026-12") the cap_reached event was last logged
 
 
 S = State()
@@ -125,13 +133,54 @@ async def watch(app):
         await asyncio.sleep(10)
 
 
+def gpu_hours_this_month():
+    """GPU server hours this calendar month (UTC): finished runs from the event
+    log, plus the one running now."""
+    t = time.gmtime()
+    month_start = calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0))
+    secs = 0.0
+    try:
+        with open(EVENTS) as f:
+            for line in f:
+                if '"gpu_gone"' not in line:
+                    continue
+                e = json.loads(line)
+                if e["ts"] >= month_start:
+                    secs += e.get("up_s", 0)
+    except (OSError, ValueError):
+        log.exception("can't read %s", EVENTS)
+    if S.gpu:
+        secs += max(0.0, time.time() - max(S.gpu["launched"], month_start))
+    return secs / 3600
+
+
+def hours_left():
+    """Hours of the monthly cap left, or None when there's no cap."""
+    if MAX_GPU_HOURS_MONTH <= 0:
+        return None
+    return max(0.0, MAX_GPU_HOURS_MONTH - gpu_hours_this_month())
+
+
+def over_cap():
+    left = hours_left()
+    if left is None or left > 0:
+        return False
+    month = time.strftime("%Y-%m", time.gmtime())
+    if S.cap_logged != month:  # once a month, not on every refused request
+        S.cap_logged = month
+        event("cap_reached", cap_hours=MAX_GPU_HOURS_MONTH, used_hours=round(gpu_hours_this_month(), 2))
+    return True
+
+
 async def launch(reason):
     S.launching = True
     S.launch_started = time.time()
-    event("launch_start", reason=reason)
+    left = hours_left()
+    hours = LIFETIME_HOURS if left is None else max(1, min(LIFETIME_HOURS, math.ceil(left)))
+    event("launch_start", reason=reason, lifetime_hours=hours)
     try:
         proc = await asyncio.create_subprocess_exec(
-            "bash", "./start.sh", "--no-follow", cwd=SCRIPTS,
+            "bash", "./start.sh", "--no-follow", "--hours", str(hours), cwd=SCRIPTS,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         out, _ = await proc.communicate()
         text = out.decode(errors="replace")
@@ -159,7 +208,7 @@ def note_demand():
     while S.demand and now - S.demand[0] > WAKE_WINDOW_S:
         S.demand.popleft()
     if (len(S.demand) >= WAKE_REQUESTS and not S.launching and S.gpu is None
-            and now - S.last_failed_launch > RETRY_LAUNCH_S):
+            and now - S.last_failed_launch > RETRY_LAUNCH_S and not over_cap()):
         S.demand.clear()
         asyncio.get_running_loop().create_task(launch("demand"))
 
@@ -167,6 +216,8 @@ def note_demand():
 def unavailable():
     if S.gpu or S.launching:
         why, reason = "BadgerInfer burst server is starting (about 7 minutes).", "starting"
+    elif over_cap():
+        why, reason = "BadgerInfer burst server: this month's GPU hours are used up.", "cap"
     elif time.time() - S.last_failed_launch <= RETRY_LAUNCH_S:
         why, reason = "BadgerInfer burst server: no GPU free on AWS right now.", "no_gpu"
     else:
@@ -177,7 +228,11 @@ def unavailable():
 
 
 def status():
+    left = hours_left()
     return {"gpu": S.gpu, "ready": S.ready, "launching": S.launching,
+            "gpu_hours_this_month": round(gpu_hours_this_month(), 2),
+            "monthly_cap_hours": MAX_GPU_HOURS_MONTH or None,
+            "cap_hours_left": None if left is None else round(left, 2),
             "demand_in_window": len(S.demand), "wake_requests": WAKE_REQUESTS,
             "last_launch_result": S.last_launch_result,
             "retry_blocked_s": max(0, int(RETRY_LAUNCH_S - (time.time() - S.last_failed_launch)))}
@@ -189,7 +244,7 @@ async def handle(request):
     if request.path == "/frontdoor/status":
         return web.json_response(status())
     if request.path == "/frontdoor/wake":
-        if not S.launching and S.gpu is None:
+        if not S.launching and S.gpu is None and not over_cap():
             S.launching = True  # so the status below already says so
             asyncio.get_running_loop().create_task(launch("by hand"))
         return web.json_response(status())
