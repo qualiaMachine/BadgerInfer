@@ -9,10 +9,12 @@ configuration, so users call the same endpoint and get the same model
 either way. The AWS instance is launched when overflow arrives, is ready
 about 7 minutes later, and shuts down after 20 idle minutes; until it is
 ready, requests wait in the on-premises queue as they do today. It costs
-$3.36–5.27 per GPU hour while running plus about $20 a month, and a monthly
-GPU-hour limit caps the total. Two things are unresolved: AWS had no GPU
-free on half of the launch attempts, and there is no decision yet on how
-the cost is charged back.
+$3.36–5.27 per GPU hour while running, plus about $20 a month for the
+always-on GPU proxy and for storing the model files and vLLM image in AWS.
+A monthly GPU-hour limit caps the total. Two decisions remain before
+production: whether to pay for reserved AWS capacity or accept bursting as
+best-effort, since on-demand GPUs were unavailable on half of the launch
+attempts; and which billing model to use for charging the cost back.
 
 **Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
 gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
