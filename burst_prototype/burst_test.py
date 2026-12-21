@@ -2,15 +2,15 @@
 """Overflow test through the gateway. Standard library only.
 
 Sends PARALLEL streaming requests at once to a model whose pilot deployment
-is capped (see ../README.md), and reports which server answered each one:
+is capped (see README.md), and reports which server answered each one:
 the pilot, or AWS through the burst front door. Repeats every EVERY seconds
 for ROUNDS rounds, so you can watch the AWS server wake up: while it's
 asleep the overflow requests fail fast with "burst server is starting",
 and once it's ready they're answered on AWS.
 
     $env:OPENAI_API_KEY = "<your gateway key>"
-    python burst_prototype/gateway/burst_test.py --aws-ip <front door IP>
-    python burst_prototype/gateway/burst_test.py --aws-ip <front door IP> --rounds 20 --every 30
+    python burst_prototype/burst_test.py --aws-ip <front door IP>
+    python burst_prototype/burst_test.py --aws-ip <front door IP> --rounds 20 --every 30
 
 Needs your own gateway key in OPENAI_API_KEY. Prints no keys.
 """

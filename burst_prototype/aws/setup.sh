@@ -10,7 +10,7 @@
 #   - scheduler role: may only terminate instances tagged Project=<PREFIX>
 #   - the front door's fixed IP and security group (443 from --gateway only)
 #   - per region: GPU security group (PORT from the front door only), API key
-# Checks each region already has the weights and the image from ../sagemaker.
+# Checks each region already has the weights and the image (storage.sh).
 # Safe to re-run.
 source "$(dirname "$0")/common.sh"
 NEW_CIDRS=""
@@ -141,11 +141,11 @@ for r in $REGIONS; do
   in_region "$r"
   log "Region ${R}"
 
-  # Prerequisites from ../sagemaker.
+  # Prerequisites from storage.sh.
   aws s3 ls "s3://${BUCKET}/${WEIGHTS_DIR}/config.json" >/dev/null 2>&1 \
-    && echo "  weights: ok" || echo "  weights: MISSING in s3://${BUCKET}/${WEIGHTS_DIR}/ (see burst_prototype/README.md)"
+    && echo "  weights: ok" || echo "  weights: MISSING in s3://${BUCKET}/${WEIGHTS_DIR}/ (run ./storage.sh)"
   aws ecr describe-images --repository-name "$ECR_REPO" --image-ids "imageTag=${VLLM_TAG}" >/dev/null 2>&1 \
-    && echo "  image: ok" || echo "  image: MISSING ${IMAGE} (run ../sagemaker/02_image.sh with REGION=${R})"
+    && echo "  image: ok" || echo "  image: MISSING ${IMAGE} (run ./storage.sh)"
   q="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --query Quota.Value --output text 2>/dev/null || echo '?')"
   need="$(aws ec2 describe-instance-types --instance-types $INSTANCE_TYPES --query 'max(InstanceTypes[].VCpuInfo.DefaultVCpus)' --output text 2>/dev/null || echo '?')"
   echo "  G/VT vCPU quota: ${q} (need ${need} for the largest of ${INSTANCE_TYPES})"

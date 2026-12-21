@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# End of the EC2 prototype: stop.sh, the front door, then the security
-# groups, fixed IPs, API key and roles. The weights and image belong to ../sagemaker; remove
-# them with ../sagemaker/destroy_all.sh.
+# Removes everything these scripts made in AWS: stop.sh, the front door, the
+# security groups, fixed IPs, API key, buckets (weights and event log), ECR
+# repos, schedules, roles and the budget.
 set +e
 source "$(dirname "$0")/common.sh"
 set +e
@@ -24,6 +24,11 @@ for r in $REGIONS; do
   [ "$sg" != None ] && aws ec2 delete-security-group --group-id "$sg"
   aws ssm delete-parameter --name "$KEY_PARAM" 2>/dev/null
   aws ssm delete-parameters --names "$FD_CERT_PARAM" "$FD_TLSKEY_PARAM" "$FD_ALLOW_PARAM" >/dev/null 2>&1
+  aws scheduler delete-schedule --group-name "$SCHED_GROUP" --name ec2-deadman 2>/dev/null
+  aws scheduler delete-schedule-group --name "$SCHED_GROUP" 2>/dev/null
+  aws s3 rm "s3://${BUCKET}" --recursive --quiet
+  aws s3api delete-bucket --bucket "$BUCKET"
+  aws ecr delete-repository --repository-name "$ECR_REPO" --force >/dev/null
 done
 log "IAM"
 for r in "$ROLE" "$FD_ROLE"; do
@@ -31,8 +36,9 @@ for r in "$ROLE" "$FD_ROLE"; do
   aws iam delete-instance-profile --instance-profile-name "$r" 2>/dev/null
   aws iam detach-role-policy --role-name "$r" --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore 2>/dev/null
 done
-for r in "$ROLE" "$FD_ROLE" "$SCHED_ROLE"; do
+for r in "$ROLE" "$FD_ROLE" "$SCHED_ROLE" "$UPLOADER_ROLE"; do
   aws iam delete-role-policy --role-name "$r" --policy-name "$r" 2>/dev/null
   aws iam delete-role --role-name "$r" 2>/dev/null
 done
-echo "EC2 prototype removed. Also delete any BURST_* variables in GitLab."
+aws budgets delete-budget --account-id "$ACCOUNT_ID" --budget-name "$PREFIX" 2>/dev/null
+echo "Everything removed. Also delete the BURST_VLLM_API_KEY variable in GitLab."

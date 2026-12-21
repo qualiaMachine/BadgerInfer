@@ -83,7 +83,7 @@ the gateway's existing per-key rate limiter.
 | **Most in a month, at our current limit** | **About $150–230**: 40 GPU hours ($135–210) plus the $15–20 above |
 
 The 40-hour limit is ours, not AWS's: it's `MAX_GPU_HOURS_MONTH` in
-`ec2/ec2.env`, enforced by the GPU proxy
+`aws/ec2.env`, enforced by the GPU proxy
 ([how](#what-keeps-it-from-running-up-a-bill)). Raise or lower it and the
 monthly maximum moves with it, about $35–55 for every 10 hours; 0 removes
 the limit. A start that finds no GPU costs nothing. `./frontdoor.sh
@@ -211,7 +211,7 @@ Limits that production doesn't fix:
 ## Running the AWS side
 
 Everything runs from AWS CloudShell in the burst account, in
-`~/BadgerInfer/burst_prototype/ec2`. Settings are in `ec2/ec2.env`. No
+`~/BadgerInfer/burst_prototype/aws`. Settings are in `aws/ec2.env`. No
 secrets are in this repo: the API key, TLS key and gateway IP live in AWS
 (SSM Parameter Store).
 
@@ -224,7 +224,7 @@ secrets are in this repo: the API key, TLS key and gateway IP live in AWS
   pilot. The log is copied to S3 every minute, so the count survives
   rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
   the log back. A server launched near the cap only gets the hours left, so the
-  cap is overshot by an hour at most. To change it, edit `ec2/ec2.env`, then
+  cap is overshot by an hour at most. To change it, edit `aws/ec2.env`, then
   `./setup.sh && ./frontdoor.sh update`.
 - Deletes itself after 20 minutes with no requests. A server whose vLLM
   never starts is deleted too, after about 50 minutes.
@@ -257,29 +257,27 @@ What these steps build, and why:
    AWS web console that is already logged in to the account, so no AWS keys
    are needed. Log in to the AWS account, click the `>_` icon, then:
    ```bash
-   git clone https://github.com/qualiaMachine/BadgerInfer.git ~/BadgerInfer; cd ~/BadgerInfer/burst_prototype/sagemaker
+   git clone https://github.com/qualiaMachine/BadgerInfer.git ~/BadgerInfer; cd ~/BadgerInfer/burst_prototype/aws
    ```
-   Edit `burst.env`: `REGION` is the region being set up (start with
-   `us-east-2`), `ALERT_EMAIL` gets the budget alerts.
-2. **Budget alert, storage and image**, for the first region:
+   Settings are in `ec2.env`. `REGIONS` lists the regions to use; the GPU
+   proxy lives in the first one.
+2. **Budget alert, storage and image:**
    ```bash
-   ./00_budget.sh && ./01_iam.sh && ./02_image.sh
+   ./budget.sh you@wisc.edu && ./storage.sh
    ```
-   - `00_budget.sh` (once per account) emails `ALERT_EMAIL` when the
-     month's AWS bill passes 50% and 100% of `BUDGET_USD` in `burst.env`
-     ($100 unless changed). It warns; it doesn't stop anything (the monthly
-     GPU-hour cap does that).
-   - `01_iam.sh` makes the S3 bucket that will hold the model files and the
-     ECR repository (AWS's container image store) that will hold vLLM.
-   - `02_image.sh` copies the pilot's exact vLLM image into that ECR
-     repository.
-
-   Each further region needs its own bucket and image but not the budget:
-   see [Adding a region](#adding-a-region).
+   - `budget.sh` (once per account) emails that address when the month's
+     AWS bill passes 50% and 100% of `BUDGET_USD` in `ec2.env` ($100 unless
+     changed). It warns; it doesn't stop anything (the monthly GPU-hour cap
+     does that).
+   - `storage.sh` makes, in every region in `REGIONS`, the S3 bucket that
+     will hold the model files and the ECR repository (AWS's container
+     image store), and copies the pilot's exact vLLM image into it. This
+     first time it reports the model files as `MISSING`; that's the next
+     step.
 3. **Copy the model files** from the cluster's shared-models storage, so AWS
    serves the same files as the pilot. The copy runs on the cluster, since
    that's where the files are, using short-lived AWS credentials:
-   1. In CloudShell, run `./creds.sh uploader`. It prints a few `export`
+   1. In CloudShell, run `./creds.sh`. It prints a few `export`
       lines: credentials that can only upload to the bucket and expire in
       an hour, plus `$BUCKET`, the bucket's name.
    2. In RunAI, start a workspace in the `shared-models` project with image
@@ -290,8 +288,9 @@ What these steps build, and why:
       aws s3 sync /mnt/shared-models/qwen4-35b-a3b-nvfp4 s3://$BUCKET/qwen4-35b-a3b-nvfp4/
       ```
    4. Delete the workspace.
-
-   Other regions copy from Ohio instead ([Adding a region](#adding-a-region)).
+   5. Back in CloudShell, run `./storage.sh` again. It copies the model
+      files from the first region's bucket to the others, inside AWS
+      (about $1 each).
 4. **Raise the GPU quota.** In the AWS console: **Service Quotas > Amazon
    EC2**, then request **Running On-Demand G and VT instances** and **All G
    and VT Spot Instance Requests**, at least 32 each, in every region. The
@@ -299,7 +298,7 @@ What these steps build, and why:
    (`g7e.8xlarge`). Approval can take a few days.
 5. **Create the GPU proxy:**
    ```bash
-   cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh && ./frontdoor.sh up && ./frontdoor.sh check
+   cd ~/BadgerInfer/burst_prototype/aws && ./setup.sh && ./frontdoor.sh up && ./frontdoor.sh check
    ```
    `setup.sh` creates:
    - **Permission roles.** The GPU server may only read the model files,
@@ -330,7 +329,7 @@ After changing `ec2.env` or any script, run
 Launch a GPU server and wait until it's ready:
 
 ```bash
-cd ~/BadgerInfer/burst_prototype/ec2 && ./frontdoor.sh wake && until ./frontdoor.sh check | grep -q '"ready": true'; do sleep 20; done; echo READY
+cd ~/BadgerInfer/burst_prototype/aws && ./frontdoor.sh wake && until ./frontdoor.sh check | grep -q '"ready": true'; do sleep 20; done; echo READY
 ```
 
 That prints nothing until it's ready (7–10 min), then `READY`. Still silent
@@ -384,19 +383,19 @@ If the gateway sends overflow but `events` shows no refusals, check
 
 ### Updating to match the pilot
 
-1. Match the pilot's `qwen4-35b-vllm` workload: `VLLM_ARGS` in
-   `ec2/ec2.env`, and `VLLM_TAG` in both `ec2/ec2.env` and
-   `sagemaker/burst.env`.
-2. New image: `sagemaker/02_image.sh` in each region. New weights: upload
-   to Ohio as in setup step 3, then copy to the other regions as in
-   [Adding a region](#adding-a-region).
+1. Match the pilot's `qwen4-35b-vllm` workload: `VLLM_ARGS` and `VLLM_TAG`
+   in `aws/ec2.env`.
+2. New image: `./storage.sh` copies it to every region. New weights: give
+   them a new folder name, set `WEIGHTS_DIR` to it, run `./storage.sh`,
+   upload as in setup step 3, then `./storage.sh` again to copy them to the
+   other regions.
 3. `./setup.sh && ./frontdoor.sh update`, then `./stop.sh` so the next
    launch uses it.
 
 ### Rotating the API key
 
 ```bash
-cd ~/BadgerInfer/burst_prototype/ec2 && for r in $(grep '^REGIONS=' ec2.env | cut -d'"' -f2); do aws ssm delete-parameter --region $r --name /badgerinfer-burst/vllm-api-key; done; ./setup.sh && ./frontdoor.sh update
+cd ~/BadgerInfer/burst_prototype/aws && for r in $(grep '^REGIONS=' ec2.env | cut -d'"' -f2); do aws ssm delete-parameter --region $r --name /badgerinfer-burst/vllm-api-key; done; ./setup.sh && ./frontdoor.sh update
 ```
 
 That makes a new key in every region and restarts the GPU proxy with it.
@@ -408,16 +407,16 @@ the gateway then falls back to the pilot is checked in
 
 ### Adding a region
 
-Example for Virginia (`us-east-1`): bucket and image from the SageMaker
-scripts, weights copied from Ohio (about $1):
+Add it to `REGIONS` in `aws/ec2.env`, request the GPU quotas there (setup
+step 4), then:
 
 ```bash
-cd ~/BadgerInfer/burst_prototype/sagemaker && sed -i 's/^REGION=.*/REGION=us-east-1/' burst.env && ./01_iam.sh && ./02_image.sh && A=$(aws sts get-caller-identity --query Account --output text) && aws s3 sync s3://badgerinfer-burst-$A-us-east-2/qwen4-35b-a3b-nvfp4/ s3://badgerinfer-burst-$A-us-east-1/qwen4-35b-a3b-nvfp4/ --source-region us-east-2 --region us-east-1 && sed -i 's/^REGION=.*/REGION=us-east-2/' burst.env
+cd ~/BadgerInfer/burst_prototype/aws && ./storage.sh && ./setup.sh && ./frontdoor.sh update
 ```
 
-Request the GPU quotas there, add the region to `REGIONS` in `ec2.env`, then
-`./setup.sh && ./frontdoor.sh update`. Launches skip a region until its
-weights are there.
+`storage.sh` makes the new region's bucket and image copy and copies the
+model files from the first region (about $1). Launches skip a region until
+its weights are there.
 
 ## Gateway setup
 
@@ -435,7 +434,7 @@ come from (`curl -s https://ifconfig.me` on the gateway VM, or
 ask the service team). In CloudShell:
 
 ```bash
-cd ~/BadgerInfer/burst_prototype/ec2 && ./setup.sh --gateway "x.x.x.x/32"
+cd ~/BadgerInfer/burst_prototype/aws && ./setup.sh --gateway "x.x.x.x/32"
 ```
 
 It should print `port 443 open to: x.x.x.x/32`. The IP is stored in AWS,
@@ -546,7 +545,7 @@ touched:
    `READY`, before it shuts itself down, run from PowerShell on campus or
    GlobalProtect with your own gateway key:
    ```powershell
-   $env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\gateway\burst_test.py --aws-ip <GPU proxy IP>
+   $env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\burst_test.py --aws-ip <GPU proxy IP>
    ```
 
 It sends 4 requests at once and labels who answered. Expected, and the
@@ -652,12 +651,15 @@ report isn't built.
 
 | File | What it does |
 |---|---|
-| `ec2/ec2.env` | Settings: regions, instance types, vLLM image and args, timers, wake rules |
-| `ec2/setup.sh` | Roles, firewalls, fixed IP, certificate, API key; checks prerequisites |
-| `ec2/frontdoor.sh` | GPU proxy: `up`, `update`, `check`, `wake`, `selftest`, `events`, `logs`, `cert`, `down` |
-| `ec2/frontdoor.py`, `frontdoor_events.py`, `frontdoor_userdata.sh` | Run on the GPU proxy |
-| `ec2/start.sh`, `userdata.sh` | Launch the GPU server (every zone, size, market) and set it up |
-| `ec2/stop.sh`, `extend.sh`, `status.sh`, `logs.sh`, `test.sh` | Stop, extend, inspect and test the GPU server |
-| `ec2/destroy.sh` | Removes everything `ec2/` created |
-| `gateway/burst_test.py` | Overflow test through the gateway |
-| `sagemaker/` | The abandoned SageMaker prototype. Still used: `00_budget.sh`, `01_iam.sh`, `02_image.sh`, `creds.sh` |
+| `burst_test.py` | Overflow test through the gateway; run from your own machine |
+| `aws/ec2.env` | Settings: regions, instance types, vLLM image and args, timers, wake rules, monthly cap |
+| `aws/budget.sh`, `storage.sh`, `creds.sh` | Budget email; buckets, image and model files in each region; upload credentials |
+| `aws/setup.sh` | Roles, firewalls, fixed IP, certificate, API key; checks prerequisites |
+| `aws/frontdoor.sh` | GPU proxy: `up`, `update`, `check`, `wake`, `selftest`, `events`, `logs`, `cert`, `down` |
+| `aws/frontdoor.py`, `frontdoor_events.py`, `frontdoor_userdata.sh` | Run on the GPU proxy |
+| `aws/start.sh`, `userdata.sh` | Launch the GPU server (every zone, size, market) and set it up |
+| `aws/stop.sh`, `extend.sh`, `status.sh`, `logs.sh`, `test.sh` | Stop, extend, inspect and test the GPU server |
+| `aws/destroy.sh` | Removes everything these scripts made in AWS |
+
+Everything AWS-specific is in `aws/`, so another place to burst to (CHTC,
+for example) can get its own folder beside it.
