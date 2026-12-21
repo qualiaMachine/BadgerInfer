@@ -14,6 +14,12 @@ Everything else is out of scope for now — student records (FERPA),
 health data (HIPAA/PHI), PII, export-controlled data, anything under a
 data use agreement.
 
+Requests normally run on UW–Madison GPUs on campus. When those are full,
+a request to `qwen4-35b-a3b` may instead run on the same model in a
+UW–Madison AWS account, on servers in the US (this overflow is being
+rolled out). Prompts and answers aren't stored there. The public-data
+rule applies wherever a request runs.
+
 ## Availability: no guarantees
 
 The pilot runs on 2 GPUs while expansion hardware is procured. Models

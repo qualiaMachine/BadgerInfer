@@ -174,9 +174,9 @@ BAA's actual terms (ask the Public Cloud Team).
    ([Updating to match the pilot](#updating-to-match-the-pilot)). Nothing
    checks this; if they drift, answers differ depending on which server
    responds.
-5. **Tell Cybersecurity and users.** The gateway's cybersecurity review
-   should cover bursting, and the usage policy should say that requests
-   may be processed on AWS ([Data handling](#data-handling)).
+5. **Tell Cybersecurity.** The gateway's cybersecurity review should cover
+   bursting ([Data handling](#data-handling)). Users are already told: the
+   [usage policy](../docs/usage-policy.md) says requests may run on AWS.
 6. **Alerts.** Spend is capped, but nobody is told when bursts happen,
    fail to find a GPU, or hit the monthly cap; the budget email only covers
    the total bill. Until that's built, check `./frontdoor.sh events`
