@@ -59,7 +59,7 @@ the gateway's existing per-key rate limiter.
 | GPU server, while running | $3.36/h (`g7e.2xlarge`); $4.00 or $5.27/h for the larger sizes it falls back to; spot is cheaper |
 | Each start, even for one request | About $1.50: 7 min starting plus 20 idle minutes before it deletes itself |
 | Always on: front door, fixed IP, weights and image in 3 regions | About $15–20/month |
-| **Most in a month** | **About $155–230**: the 40-hour GPU cap plus the always-on cost |
+| **Most in a month** | **About $150–230**: the 40-hour GPU cap plus the always-on cost |
 
 A start that finds no GPU costs nothing. The cap is set in `ec2/ec2.env`
 ([monthly cap](#what-keeps-it-from-running-up-a-bill)); `./frontdoor.sh
