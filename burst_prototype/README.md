@@ -40,49 +40,54 @@ Users cannot reach either AWS instance directly.
 
 ## Routing and autoscaling
 
-Three limits decide what happens to a request. The first two are rate
-limits on each key and refuse requests. The third is the burst trigger and
-refuses nothing.
+A request passes two per-key rate limits, then the burst threshold. The
+rate limits return 429s. The burst threshold refuses nothing: it decides
+where a request runs.
 
-| Limit | Counted over | Applies | A request past it | What it is for |
-|---|---|---|---|---|
-| 8 requests in progress | One key | Always | Gets a 429 | Matches the model's 8 concurrent sequences, so a higher per-key limit would only add queueing. Also keeps a single key below the burst trigger |
-| 12,500 output tokens a minute | One key | When the model's total output, on premises and AWS combined, exceeds about 50,000 tokens a minute | Gets a 429 until the minute ends | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
-| 16 requests in progress on premises | All keys together | Always | Goes to AWS, or waits on premises until AWS is ready | Adds capacity |
+### Per-key rate limits
 
-What that means in practice:
+| Limit | When enforced | Over the limit | Purpose |
+|---|---|---|---|
+| 8 concurrent requests | Always | 429 | Matches the model's 8 concurrent sequences; keeps a single key below the burst threshold |
+| 12,500 output tokens/min | Only when the model's total output exceeds about 50,000 tokens/min (on premises plus AWS) | 429 until the next one-minute window | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
 
-| Situation | What happens | Limit involved |
+Either limit can be raised for a key that needs it, such as a batch job
+(`docs/rate-limits.md`).
+
+### Burst threshold
+
+16 concurrent requests on premises, counted across all keys. Requests
+beyond that go to AWS, or queue on premises until AWS is ready.
+
+### Examples
+
+| Situation | What happens | Rule that applies |
 |---|---|---|
-| Five users each run 5 requests at once (25 in progress). AWS is READY | 16 are on premises (8 running, 8 waiting) and 9 go to AWS. Nobody gets a 429 | Burst trigger |
-| Same, but AWS is ASLEEP | All 25 run or wait on premises. AWS launches and takes new overflow about 7 minutes later | Burst trigger |
-| Same, but AWS has no GPU available, or its monthly hours are used up | All 25 run or wait on premises | Burst trigger |
-| One user sends 40 requests at once | 8 run and 32 get a 429. AWS is not involved | 8 requests per key |
-| The model is busy, and one user has produced more than 12,500 output tokens this minute | That user gets 429s until the minute ends. Everyone else is still served, on premises or on AWS | Token share |
+| Five users each run 5 requests at once (25 concurrent). AWS is READY | 16 on premises (8 running, 8 queued) and 9 on AWS. No 429s | Burst threshold |
+| Same, but AWS is ASLEEP | All 25 run or queue on premises. AWS launches and takes new overflow about 7 minutes later | Burst threshold |
+| Same, but AWS has no GPU available, or its monthly hours are used up | All 25 run or queue on premises | Burst threshold |
+| One user sends 40 requests at once | 8 run and 32 get a 429. AWS is not involved | Request limit |
+| Total output exceeds about 50,000 tokens/min and one user exceeds 12,500 | That user gets 429s until the next one-minute window. Everyone else is still served | Token limit |
 
-Bursting needs no special keys: it happens when several users together
-pass 16 in progress. Either key limit can be raised for a key that needs
-it, such as a batch job (`docs/rate-limits.md`).
-
-The gateway checks the two key limits first, then routes the request:
+### Request path
 
 ```
                       request for qwen4-35b-a3b
                                  │
                                  ▼
                ┌──────────────────────────────────┐
-               │ Gateway: per-key limits          │
-               │ This key already has 8 requests  │
-               │ in progress? Or the model is     ├── yes ──▶ 429
-               │ past about 50,000 output tokens  │
-               │ this minute and this key past    │
+               │ Gateway: per-key rate limits     │
+               │ Key at 8 concurrent requests?    │
+               │ Or model above about 50,000      ├── yes ──▶ 429
+               │ output tokens/min and key above  │
                │ its 12,500?                      │
                └──────────────────────────────────┘
                                  │ no
                                  ▼
                ┌──────────────────────────────────┐
-               │ Gateway: fewer than 16 requests  │
-               │ in progress on premises?         │
+               │ Gateway: burst threshold         │
+               │ Fewer than 16 concurrent         │
+               │ requests on premises?            │
                └──────────────────────────────────┘
                     │ yes                  │ no
                     ▼                      ▼
@@ -123,7 +128,7 @@ model (`docs/rate-limits.md`), and the rest are in `aws/ec2.env`.
 | Parameter | Current configuration |
 |---|---|
 | Capacity | Up to `MAX_GPU_INSTANCES` GPU instances, 8 concurrent sequences each. Currently 1 |
-| Additional instance | Launched when every running instance has 8 requests in progress and 3 more arrive within 2 minutes |
+| Additional instance | Launched when every running instance has 8 concurrent requests and 3 more arrive within 2 minutes |
 | AWS regions | Ohio, Oregon, N. Virginia |
 
 The gateway sets no limit on requests to AWS. Once an instance is READY,
@@ -141,7 +146,7 @@ Measurements from December 15–21, 2026.
 |---|---|---|
 | Single-request generation throughput | About 160 tok/s | 135–154 tok/s |
 | Time to first token, through the gateway | ~0.3 s | 0.8–1.6 s |
-| Concurrent sequences | 8 | 8 |
+| Concurrent sequences (a vLLM setting) | 8 | 8 per instance, up to `MAX_GPU_INSTANCES` instances (currently 1) |
 
 GPU availability is best-effort. In the first week of testing, 5 of 10
 launch attempts found no `g7e` instance in any zone searched. During that
@@ -162,8 +167,7 @@ provide it. Whether to reserve capacity, and how much, should be decided
 from that record.
 
 Bursting adds nothing for the first 7–10 minutes of a spike, because of
-the cold start. After that each instance adds the capacity of one
-on-premises GPU, up to `MAX_GPU_INSTANCES`.
+the cold start.
 
 ## AWS costs
 
@@ -295,7 +299,7 @@ own names: either Bedrock's hosted models or models we serve on EC2.
       (Spot reclaims excepted).
 - [x] Support more than one GPU instance (`MAX_GPU_INSTANCES`, set to 1).
 - [ ] Test with two real GPU instances.
-- [ ] Apply the limit of 8 requests in progress to existing keys.
+- [ ] Apply the limit of 8 concurrent requests to existing keys.
 - [ ] Validate cold-start fallback, the rate limit with one heavy key, and
       credential rotation on the production gateway.
 - [ ] Enable overflow routing for production `qwen4-35b-a3b` traffic.
@@ -603,7 +607,7 @@ The gateway needs two things before the GPU proxy will talk to it:
 
 This config sends overflow to AWS. The model gets three entries with the
 same name, and the gateway tries them in `order`:
-on premises until it has 16 requests in progress, then AWS, then on premises
+on premises until it has 16 concurrent requests, then AWS, then on premises
 again if AWS can't take it:
 
 ```yaml
@@ -706,7 +710,7 @@ To see what stayed on premises versus AWS, use the gateway's spend logs:
 2. **Run the wake test on the real gateway** (`--rounds 20`, in the
    one-user test). It checks the common case:
    AWS asleep, overflow goes back on premises with no errors.
-3. **Give existing keys the limit of 8 requests in progress**, so one key
+3. **Give existing keys the limit of 8 concurrent requests**, so one key
    can't start a burst by itself:
    `python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply`
    (leave off `--apply` to see the changes first).
