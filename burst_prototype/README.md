@@ -66,10 +66,16 @@ Requests exceeding either limit receive a 429 response. The concurrency
 limit prevents a single API key from triggering a burst on its own. Either
 limit can be raised for an individual key, such as one running batch jobs.
 
-The dynamic token limit uses a fixed aggregate capacity estimate that
-counts on-premises and AWS output together. As a result, it may restrict
-heavy users even when AWS has spare capacity. Making this limit responsive
-to available AWS capacity remains an area for improvement.
+The 50,000 tokens/min is a capacity figure, set just under the on-premises
+deployment's measured output at full load (about 54,000 tokens/min). It
+does not change with the number of users. While the model has spare
+capacity no key is token-limited; once it is near capacity each key is
+held to 12,500, a quarter of the total.
+
+Because that figure is fixed and counts on-premises and AWS output
+together, the token limit may restrict heavy users even when AWS has spare
+capacity. Making it responsive to available AWS capacity remains an area
+for improvement.
 
 See `docs/rate-limits.md` and `scripts/calibrate_limits.py` for
 configuration and calibration.
