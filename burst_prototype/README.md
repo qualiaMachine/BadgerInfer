@@ -696,10 +696,12 @@ touched:
    `READY`, before it shuts itself down, run from PowerShell on campus or
    GlobalProtect with your own gateway key:
    ```powershell
-   $env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\burst_test.py --aws-ip <GPU proxy IP>
+   $env:OPENAI_API_KEY = "<your gateway key>"; python burst_prototype\burst_test.py
    ```
 
-It sends 4 requests at once and labels who answered. Expected, and the
+It sends 4 requests at once and labels who answered: it reads the
+model's AWS entry from the gateway (`/model/info`) and compares each
+answer's serving address with it. Expected, and the
 Dec 21 result: 1 `pilot` and 3 `AWS`, all `200`. With `--rounds 20 --every
 30` after `./stop.sh`, it shows the wake: all `pilot` at first, `AWS` from
 about 8 minutes in (passed locally; not yet run on the real gateway).
@@ -752,7 +754,7 @@ To see what stayed on premises versus AWS, use the gateway's spend logs:
      ```
    - Window B, with an ordinary key, started a few seconds later:
      ```powershell
-     python burst_prototype\burst_test.py --model qwen4-35b-a3b --parallel 8 --max-tokens 1500 --ignore-eos --rounds 8 --every 5 --aws-ip <GPU proxy IP>
+     python burst_prototype\burst_test.py --model qwen4-35b-a3b --parallel 8 --max-tokens 1500 --ignore-eos --rounds 8 --every 5
      ```
 
    Expected: window B gets `200`s at first, then `429`s within a few

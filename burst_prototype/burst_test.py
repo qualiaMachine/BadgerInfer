@@ -9,8 +9,8 @@ asleep the overflow requests fail fast with "burst server is starting",
 and once it's ready they're answered on AWS.
 
     $env:OPENAI_API_KEY = "<your gateway key>"
-    python burst_prototype/burst_test.py --aws-ip <front door IP>
-    python burst_prototype/burst_test.py --aws-ip <front door IP> --rounds 20 --every 30
+    python burst_prototype/burst_test.py
+    python burst_prototype/burst_test.py --rounds 20 --every 30
 
 Needs your own gateway key in OPENAI_API_KEY. Prints no keys.
 """
@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PROMPT = "Write a short paragraph about badgers."
@@ -60,6 +61,21 @@ def one(base, key, model, max_tokens, out, i, ignore_eos=False):
         out[i] = ("-", f"ERR  {time.time() - t0:4.1f} s  {type(e).__name__}: {str(e)[:100]}")
 
 
+def find_aws_host(base, key, model):
+    """The host of the model's AWS entry, read from the gateway: the entry
+    with order 2 (see README.md, Gateway setup). None if it can't be read."""
+    req = urllib.request.Request(base.rstrip("/") + "/model/info", headers={"Authorization": "Bearer " + key})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            for m in json.load(r).get("data", []):
+                lp = m.get("litellm_params") or {}
+                if m.get("model_name") == model and lp.get("order") == 2 and lp.get("api_base"):
+                    return urllib.parse.urlparse(lp["api_base"]).netloc
+    except Exception:
+        pass
+    return None
+
+
 def label(served, aws_ip):
     if served == "-":
         return "failed"
@@ -78,11 +94,18 @@ def main():
                    help="make every request generate the full --max-tokens (for load tests)")
     p.add_argument("--rounds", type=int, default=1)
     p.add_argument("--every", type=int, default=30, help="seconds between rounds (default 30)")
-    p.add_argument("--aws-ip", default="", help="the front door's fixed IP, to label answers AWS or pilot")
+    p.add_argument("--aws-ip", default="", help="the front door's fixed IP. Not needed: by default it is read "
+                                                "from the gateway, to label answers AWS or pilot")
     a = p.parse_args()
     key = os.environ.get("OPENAI_API_KEY")
     if not key:
         sys.exit("Set OPENAI_API_KEY to your gateway key first.")
+
+    if not a.aws_ip:
+        a.aws_ip = find_aws_host(a.gateway, key, a.model) or ""
+        if not a.aws_ip:
+            print("Couldn't read the model's AWS entry from the gateway, so answers are labelled with the "
+                  "address that served them. Pass --aws-ip to label them AWS or pilot.")
 
     start = time.time()
     for rnd in range(1, a.rounds + 1):
