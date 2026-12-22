@@ -333,8 +333,11 @@ AWS sells the same GPU instance three ways:
   cancelled at any time.
 - **[Savings Plan](https://docs.aws.amazon.com/savingsplans/latest/userguide/what-is-savings-plans.html):**
   a commitment to spend a fixed amount per hour for 1 or 3 years, in
-  exchange for a lower hourly rate. It is a discount only and does not
-  reserve a GPU.
+  exchange for a lower hourly rate. It is billed every hour, used or not.
+  It is a discount only and does not reserve a GPU. An EC2 Instance
+  Savings Plan applies to one instance family in one region (here `g7e`
+  in Ohio). A Compute Savings Plan applies to any family in any region,
+  at a smaller discount.
 
 A reservation and a Savings Plan can be combined: the plan's discount
 covers the reservation
@@ -344,22 +347,25 @@ which gives a guaranteed GPU at the Savings Plan price.
 Prices for one `g7e.2xlarge` in Ohio, from AWS's public price list of
 December 18, 2026:
 
-| Option | Guarantees a GPU | Commitment | Per hour | All month (730 hours) | Billed for |
+| Option | Guarantees a GPU | Per hour | All month (730 hours) | Total commitment | Cheaper than on demand above |
 |---|---|---|---|---|---|
-| On demand (current) | No | None | $3.36 | $2,455 | Hours used only |
-| On-Demand Capacity Reservation | Yes, in one zone | None | $3.36 | $2,455 | Every hour, used or not |
-| Savings Plan, 1 year | No | 1 year | $2.12 | $1,547 | Every hour, used or not |
-| Savings Plan, 3 years | No | 3 years | $1.45 | $1,061 | Every hour, used or not |
+| On demand (current) | No | $3.36 | $2,455 | None | |
+| On-Demand Capacity Reservation | Yes | $3.36 | $2,455 | None | Never: same rate, billed every hour |
+| EC2 Instance Savings Plan, 1 year | Only with a reservation | $2.12 | $1,547 | $18,561 | 460 GPU hours a month |
+| EC2 Instance Savings Plan, 3 years | Only with a reservation | $1.45 | $1,061 | $38,182 | 315 GPU hours a month |
+| Compute Savings Plan, 1 year | Only with a reservation | $2.65 | $1,933 | $23,201 | 575 GPU hours a month |
+| Compute Savings Plan, 3 years | Only with a reservation | $1.96 | $1,432 | $51,546 | 426 GPU hours a month |
 
-- On demand is cheaper below about 460 GPU hours a month against the
-  1-year plan, and below about 315 against the 3-year plan. The test
-  setting is 40.
+- The test setting is 40 GPU hours a month.
+- The `g7e.4xlarge` and `g7e.8xlarge` cost 19% and 57% more than the
+  `g7e.2xlarge` under every option.
+- Savings Plan prices are with no upfront payment. Paying the whole term
+  upfront lowers them by a further 7–13%.
 - An instance paid for all month would be left running, which also
   removes the 7-minute cold start.
-- The Savings Plan prices are for an EC2 Instance Savings Plan with no
-  upfront payment, which applies only to `g7e` in Ohio. A Compute Savings
-  Plan, usable on any instance family and region, costs $1,933 a month
-  (1 year) or $1,432 (3 years).
+- A launch searches three regions. A reservation covers one zone and an
+  EC2 Instance Savings Plan one region, so either would tie bursting to
+  Ohio.
 - AWS's price list has no Reserved Instance prices for `g7e` in Ohio, and
   [Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html)
   are offered for P-family instances only.
