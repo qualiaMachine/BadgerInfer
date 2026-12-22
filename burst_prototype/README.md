@@ -322,19 +322,35 @@ an account requested as high-risk
 
 ### On demand compared with reserving capacity
 
-For one `g7e.2xlarge` in Ohio, from AWS's public price list of December
-18, 2026:
+AWS sells the same GPU instance three ways:
+
+- **[On demand](https://aws.amazon.com/ec2/pricing/on-demand/)** (what
+  the prototype uses): no commitment, billed only while an instance runs.
+  A GPU is not guaranteed to be available at launch.
+- **[On-Demand Capacity Reservation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html):**
+  AWS holds an instance for us in one availability zone. It is billed at
+  the on-demand rate for every hour it is held, used or not, and can be
+  cancelled at any time.
+- **[Savings Plan](https://docs.aws.amazon.com/savingsplans/latest/userguide/what-is-savings-plans.html):**
+  a commitment to spend a fixed amount per hour for 1 or 3 years, in
+  exchange for a lower hourly rate. It is a discount only and does not
+  reserve a GPU.
+
+A reservation and a Savings Plan can be combined: the plan's discount
+covers the reservation
+([billing rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/capacity-reservations-pricing-billing.html)),
+which gives a guaranteed GPU at the Savings Plan price.
+
+Prices for one `g7e.2xlarge` in Ohio, from AWS's public price list of
+December 18, 2026:
 
 | Option | Guarantees a GPU | Commitment | Per hour | All month (730 hours) | Billed for |
 |---|---|---|---|---|---|
-| [On demand](https://aws.amazon.com/ec2/pricing/on-demand/) (current) | No | None | $3.36 | $2,455 | Hours used only |
-| [On-Demand Capacity Reservation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html) | Yes, in one zone | None; can be cancelled at any time | $3.36 | $2,455 | Every hour, used or not |
-| [Savings Plan](https://docs.aws.amazon.com/savingsplans/latest/userguide/what-is-savings-plans.html), 1 year | No | 1 year | $2.12 | $1,547 | Every hour, used or not |
+| On demand (current) | No | None | $3.36 | $2,455 | Hours used only |
+| On-Demand Capacity Reservation | Yes, in one zone | None | $3.36 | $2,455 | Every hour, used or not |
+| Savings Plan, 1 year | No | 1 year | $2.12 | $1,547 | Every hour, used or not |
 | Savings Plan, 3 years | No | 3 years | $1.45 | $1,061 | Every hour, used or not |
 
-- A Savings Plan discount also covers a capacity reservation
-  ([billing rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/capacity-reservations-pricing-billing.html)),
-  so the two together give a guaranteed GPU at the Savings Plan price.
 - On demand is cheaper below about 460 GPU hours a month against the
   1-year plan, and below about 315 against the 3-year plan. The test
   setting is 40.
