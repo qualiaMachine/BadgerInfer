@@ -49,7 +49,7 @@ where a request runs.
 | Limit | When enforced | Over the limit | Purpose |
 |---|---|---|---|
 | 8 concurrent requests | Always | 429 | Matches the model's 8 concurrent sequences; keeps a single key below the burst threshold |
-| 12,500 output tokens/min | Only when the model's total output exceeds about 50,000 tokens/min (on premises plus AWS) | 429 until the next one-minute window | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
+| 12,500 output tokens/min | Only when all keys' combined output on this model exceeds about 50,000 tokens/min (on premises plus AWS) | 429 until the next one-minute window | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
 
 Either limit can be raised for a key that needs it, such as a batch job
 (`docs/rate-limits.md`).
@@ -72,7 +72,7 @@ served, so the threshold can be adjusted from that record.
 | Same, but AWS is ASLEEP | All 25 run or queue on premises. AWS launches and takes new overflow about 7 minutes later | Burst threshold |
 | Same, but AWS has no GPU available, or its monthly hours are used up | All 25 run or queue on premises | Burst threshold |
 | One user sends 40 requests at once | 8 run and 32 get a 429. AWS is not involved | Request limit |
-| Total output exceeds about 50,000 tokens/min and one user exceeds 12,500 | That user gets 429s until the next one-minute window. Everyone else is still served | Token limit |
+| All users' combined output exceeds about 50,000 tokens/min, and one user's own output exceeds 12,500 | That user gets 429s until the next one-minute window. Everyone else is still served | Token limit |
 
 ### Request path
 
@@ -651,6 +651,8 @@ Why these numbers:
   that. AWS is counted at half its real speed so that, with AWS asleep, fair
   sharing starts near what on premises alone can do (about 54,000). Counting
   it in full would let heavy users crowd out light ones until AWS is up.
+  The trade-off: while AWS is READY, a key past its share can still get
+  429s although AWS has room (not yet tested on the real gateway).
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
   `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
   underneath; checked to send and return the same thing (image inputs not
