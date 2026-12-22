@@ -213,10 +213,10 @@ slightly exceed it.
 Cloud bursting will require a mechanism for charging AWS costs back to
 participating units or research groups.
 
-| Billing approach | Status | Reason |
+| Billing approach | Status | Considerations |
 |---|---|---|
 | AWS-served tokens | Ruled out | Charges whichever group's requests happened to be routed to AWS, not the groups that filled on-premises capacity. |
-| Total token usage | Ruled out | Charges groups for usage during periods when on-premises capacity was sufficient. |
+| Total token usage | Under consideration | Simple to administer, but charges groups for usage during periods when on-premises capacity was sufficient. |
 | Token usage during burst periods | Under consideration | Distributes costs among the groups using the service while additional capacity is provisioned, wherever their requests were served. |
 
 Hardware ownership must be factored into whichever approach is chosen.
