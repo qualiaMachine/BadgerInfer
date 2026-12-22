@@ -85,7 +85,7 @@ key can consume. Whether to relax the token limit while AWS is serving is
 a policy choice, made with one setting (`tpm` on the AWS entry, Gateway
 setup, step 3).
 
-See `docs/rate-limits.md` and `scripts/calibrate_limits.py` for
+See [`docs/rate-limits.md`](../docs/rate-limits.md) and [`scripts/calibrate_limits.py`](../scripts/calibrate_limits.py) for
 configuration and calibration.
 
 ## Performance and availability
@@ -282,20 +282,20 @@ The remaining sections cover infrastructure setup, gateway configuration,
 testing, monitoring and maintenance. Steps for validating fallback and key
 rotation and for applying key limits are under "Going to production".
 
-Where each value is set (`scripts/calibrate_limits.py` measures a model
+Where each value is set ([`scripts/calibrate_limits.py`](../scripts/calibrate_limits.py) measures a model
 and derives the first four):
 
 | Value | Set in |
 |---|---|
-| 8 concurrent requests per key | `KEY_MAX_PARALLEL` in `scripts/provision_gateway_keys.py` |
+| 8 concurrent requests per key | `KEY_MAX_PARALLEL` in [`scripts/provision_gateway_keys.py`](../scripts/provision_gateway_keys.py) |
 | 12,500 tokens/min per key | `KEY_MODEL_TPM_LIMIT` in the same script |
 | About 50,000 tokens/min, where the token limit starts | `tpm` on the model's gateway entries (50,000 and 25,000) |
 | Overflow threshold, 16 | `max_parallel_requests` on the first gateway entry |
-| Scale-up trigger, 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in `aws/ec2.env` |
-| Retry interval, 5 minutes | `RETRY_LAUNCH_S` in `aws/ec2.env` |
-| Idle shutdown, 20 minutes | `IDLE_MINUTES` in `aws/ec2.env` |
-| Maximum AWS instances, 8 sequences each | `MAX_GPU_INSTANCES`, `SEQS_PER_INSTANCE` in `aws/ec2.env` |
-| AWS regions | `REGIONS` in `aws/ec2.env` |
+| Scale-up trigger, 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in [`aws/ec2.env`](aws/ec2.env) |
+| Retry interval, 5 minutes | `RETRY_LAUNCH_S` in [`aws/ec2.env`](aws/ec2.env) |
+| Idle shutdown, 20 minutes | `IDLE_MINUTES` in [`aws/ec2.env`](aws/ec2.env) |
+| Maximum AWS instances, 8 sequences each | `MAX_GPU_INSTANCES`, `SEQS_PER_INSTANCE` in [`aws/ec2.env`](aws/ec2.env) |
+| AWS regions | `REGIONS` in [`aws/ec2.env`](aws/ec2.env) |
 
 ## Running the AWS side
 
