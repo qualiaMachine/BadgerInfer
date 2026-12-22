@@ -45,7 +45,7 @@ Current values: 8 requests in progress per key, and
 
 | Model | Model `tpm` | Per-key share | Measured |
 |---|---|---|---|
-| `qwen4-35b-a3b` | 50000 | 12500 | ~905 output tok/s with all 8 slots busy, vLLM log, Dec 2026 |
+| `qwen4-35b-a3b` | 50000 | 12500 (about 208 tok/s) | ~905 output tok/s with all 8 slots busy, vLLM log, Dec 2026 |
 
 ## Setting limits for a new model
 

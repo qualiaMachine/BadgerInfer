@@ -189,6 +189,15 @@ def measure(a, seqs):
     return tok_s, f"measured, median of {a.rounds} round(s)" + (", with warnings" if warnings else "")
 
 
+def burst_instances():
+    """MAX_GPU_INSTANCES from burst_prototype/aws/ec2.env, or 1."""
+    try:
+        text = (Path(__file__).parent.parent / "burst_prototype" / "aws" / "ec2.env").read_text()
+        return max(1, int(re.search(r"^MAX_GPU_INSTANCES=(\d+)", text, re.M).group(1)))
+    except (OSError, AttributeError):
+        return 1
+
+
 def key_parallel_in_use():
     """KEY_MAX_PARALLEL from provision_gateway_keys.py, or None."""
     try:
@@ -269,16 +278,22 @@ def main():
 
     if a.burst:
         threshold = BURST_QUEUE * seqs
-        aws_tpm = tpm
+        instances = burst_instances()
+        aws_tpm = tpm * instances
+        total = tpm + aws_tpm
         print()
         print("Bursting")
         print(f"  burst threshold     {threshold:>8}   {BURST_QUEUE} x --max-num-seqs "
               f"({seqs} running, {seqs} queued)")
-        print(f"  AWS tpm             {aws_tpm:>8,}   the same as on premises: one AWS instance has the")
-        print("                                 same GPU and slots. The gateway adds the entries'")
-        print(f"                                 tpm into the model's hard cap ({tpm + aws_tpm:,}), so a")
-        print("                                 lower value would leave the instance partly unused.")
-        print("                                 Multiply by MAX_GPU_INSTANCES if that is above 1.")
+        print(f"  AWS tpm             {aws_tpm:>8,}   model tpm x MAX_GPU_INSTANCES ({instances}, from")
+        print("                                 burst_prototype/aws/ec2.env): each AWS instance has")
+        print("                                 the same GPU and slots. The gateway adds the entries'")
+        print(f"                                 tpm into the model's hard cap ({total:,}), so a lower")
+        print("                                 value would leave AWS capacity unused.")
+        print(f"  token limit starts  {total // 2:>8,}   half of the cap (saturation_threshold 0.5). On")
+        print(f"                                 premises alone produces about {tpm:,}: to have the")
+        print("                                 limit start there, set saturation_threshold to")
+        print(f"                                 {tpm / total:.2f} (it applies to every model with a tpm).")
         print()
         print("Where they go")
         print("  3. se-litellm, config/litellm_config.yaml: three entries, same name")

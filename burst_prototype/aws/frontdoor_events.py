@@ -29,6 +29,7 @@ def when(ts):
 count = collections.Counter(e["event"] for e in ev)
 refused = collections.Counter(e["reason"] for e in ev if e["event"] == "refused")
 fwd = [e for e in ev if e["event"] == "forwarded"]
+answered = collections.Counter(e.get("instance") for e in fwd)
 ready = [e for e in ev if e["event"] == "gpu_ready"]
 gone = [e for e in ev if e["event"] == "gpu_gone"]
 od = [e for e in gone if e.get("market", "on-demand") != "spot"]
@@ -96,4 +97,4 @@ for e in ev:
     elif k == "cap_reached":
         print(f"  {when(e['ts'])}  MONTHLY CAP REACHED ({e['used_hours']} of {e['cap_hours']:g} h): nothing more goes to AWS this month")
     elif k == "gpu_gone":
-        print(f"  {when(e['ts'])}  {e.get('instance', 'GPU server')} gone, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}")
+        print(f"  {when(e['ts'])}  {e.get('instance', 'GPU server')} gone, ran {e['up_s'] / 3600:.2f} h{' (spot)' if e.get('market') == 'spot' else ''}, answered {answered[e.get('instance')]} requests")

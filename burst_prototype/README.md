@@ -42,12 +42,14 @@ Current configuration for `qwen4-35b-a3b`:
 | Scale-up trigger | 3 overflow requests within 2 minutes |
 | Retry interval after failed provisioning | 5 minutes |
 | Idle shutdown | 20 minutes |
-| Maximum AWS instances | 1 |
+| Maximum AWS instances | 2 |
 
 While AWS instances are provisioning (about 7 minutes) or unavailable,
-overflow requests return to the on-premises queue. When multiple AWS
-instances are enabled, requests preferentially fill older instances,
-allowing newer instances to become idle and terminate as demand decreases.
+overflow requests return to the on-premises queue. A second instance
+launches when the first is full (8 requests in progress) and 3 more
+overflow requests arrive within 2 minutes. Requests fill the older
+instance first, so the newer one goes idle and terminates as demand
+decreases.
 An instance serving requests is not shut down; only a Spot reclaim
 interrupts a response in progress.
 
@@ -62,11 +64,12 @@ request over either limit receives a 429.
 | Limit | Enforcement |
 |---|---|
 | 8 concurrent requests | Always |
-| 12,500 output tokens/min | When combined output across all users exceeds approximately 50,000 tokens/min |
+| 12,500 output tokens/min (about 208 tokens/s) | When combined output across all users exceeds approximately 75,000 tokens/min (1,250 tokens/s) |
 
 The concurrency limit prevents a single API key from triggering a burst on
-its own. Either limit can be raised for an individual key, such as one
-running batch jobs.
+its own. A single request generates about 160 tokens/s, so a key reaches
+the token limit only by running requests in parallel. Either limit can be
+raised for an individual key, such as one running batch jobs.
 
 For the token limit, LiteLLM keeps one count per model name: the output
 tokens per minute of all keys together, wherever the requests were served.
@@ -74,19 +77,21 @@ On-premises and AWS output for `qwen4-35b-a3b` go into the same count,
 because both are behind the same model name.
 
 Each gateway entry for the model carries a `tpm`, the output it can
-produce at full load: 50,000 for on premises and 50,000 for an AWS
-instance, both just under the 54,000 tokens/min measured on premises.
-LiteLLM adds them up (100,000) and uses the total in two ways:
+produce at full load: 50,000 for on premises, just under the 54,000
+tokens/min measured there, and 100,000 for AWS, which is two instances of
+the same capacity. LiteLLM adds them up (150,000) and uses the total in
+two ways:
 
-- Past about half of the total, 50,000 tokens/min, it holds each key to
+- Past about half of the total, 75,000 tokens/min, it holds each key to
   12,500. Below that no key is token-limited.
 - At the total, every key receives 429s until output drops.
 
 Neither point changes with the number of users or with whether AWS is
-running. On premises alone produces at most about 54,000, so while AWS is
-asleep the per-key token limit applies only when on premises is at full
-load. To start it earlier, lower `saturation_threshold` in the gateway
-configuration; that setting applies to every model.
+running. On premises alone produces at most about 54,000, so as
+configured the per-key token limit applies only once AWS is serving.
+While AWS is asleep or unavailable, a key is held back only by the limit
+of 8 concurrent requests. Lowering `saturation_threshold` in the gateway
+configuration starts the token limit earlier ("Outstanding work").
 
 See [`docs/rate-limits.md`](../docs/rate-limits.md) and [`scripts/calibrate_limits.py`](../scripts/calibrate_limits.py) for
 configuration and calibration.
@@ -100,7 +105,7 @@ Measurements for `qwen4-35b-a3b` collected December 15–22, 2026.
 | GPU | RTX PRO 6000 (70% allocation) | RTX PRO 6000 |
 | Single-request generation speed | ~160 tok/s | 135–154 tok/s |
 | Time to first token | ~0.3 s | 0.4–1.6 s |
-| Concurrent sequences per deployment | 8 | 8 |
+| Concurrent sequences | 8 | 8 per instance, up to 2 instances |
 | AWS provisioning and model loading | — | ~7 min |
 
 A cold start through the gateway on December 22 took 9.6 minutes from the
@@ -219,7 +224,7 @@ not yet been confirmed.
 | Control | Behavior | Setting in [`aws/ec2.env`](aws/ec2.env) |
 |---|---|---|
 | Monthly GPU-hour limit | Counted across all instances. At the limit the proxy launches nothing and sends nothing more to AWS until the next month; overflow stays on premises. | `MAX_GPU_HOURS_MONTH` (40) |
-| Instance limit | Caps the number of GPU instances running at once. | `MAX_GPU_INSTANCES` (1) |
+| Instance limit | Caps the number of GPU instances running at once. | `MAX_GPU_INSTANCES` (2) |
 | Idle shutdown | An instance deletes itself, disk included, after 20 minutes with no requests. One whose vLLM never starts is deleted after about 50 minutes. | `IDLE_MINUTES` (20) |
 | Backstop deletion | If an instance hangs and cannot shut itself down, an AWS schedule deletes it within 60 minutes. The proxy pushes that time out while the instance is healthy and serving requests. | `DEADMAN_MINUTES` (60) |
 | Launch permissions | The proxy's role can launch only the listed `g7e` sizes, tagged as this project's. | `INSTANCE_TYPES` |
@@ -285,6 +290,27 @@ Before enabling bursting:
   8 concurrent requests was added do not have it. Until the key script is
   rerun, one such key can exceed the overflow threshold and launch an AWS
   instance alone.
+- **Two GPU instances.** Two are allowed, but launching a second and
+  balancing requests across them has run only against simulated instances.
+  A run with two real ones is the first remaining step under "Going to
+  production".
+- **Where the per-key token limit starts.** LiteLLM begins holding keys to
+  their 12,500 tokens/min when the model's combined output passes a
+  fraction of its configured capacity: `saturation_threshold`, 0.5 on the
+  gateway.
+  - Today the capacity is 50,000 (on premises only), so the limit starts
+    at about 25,000 tokens/min.
+  - With the AWS entry added the capacity is 150,000, so the limit starts
+    at about 75,000. On premises alone cannot produce that, so no key is
+    token-limited while AWS is asleep, has no GPU available or is out of
+    monthly hours.
+
+  The choice, to make when the model is switched over: leave it, so that
+  heavy use starts a burst and draws no 429s, or lower
+  `saturation_threshold` so the limit also works without AWS. 0.17 starts
+  it at 25,000 as today; 0.33 starts it at 50,000, when on premises is
+  full. The setting applies to every model on the gateway that has a
+  `tpm`.
 - **Operational alerts.** The only notification today is AWS's budget
   email at 50% and 100% of the monthly budget. Nothing reports when a
   burst starts, when no GPU can be found, or when the monthly GPU-hour
@@ -302,27 +328,10 @@ Right after enabling bursting:
 
 Further development:
 
-- **The per-key token limit starts later once bursting is on.** LiteLLM
-  begins holding keys to their 12,500 tokens/min when the model's combined
-  output passes half of its configured capacity.
-  - Today the capacity is 50,000 (on premises only), so the limit starts
-    at about 25,000 tokens/min.
-  - With the AWS entry added the capacity is 100,000, so the limit starts
-    at about 50,000. On premises alone reaches that only at full load, so
-    while AWS is asleep heavy keys are rarely held back.
-
-  The choice, after the rate-limit test above: accept the later start, or
-  lower `saturation_threshold` in the gateway configuration from 0.5 to
-  0.25 to keep it at 25,000. That setting applies to every model on the
-  gateway.
 - **Overflow threshold.** 16 was set as twice the model's 8 concurrent
   sequences, not measured. A lower value bursts sooner and costs more; a
   higher one leaves users longer in the on-premises queue. The event log's
   record of overflow requests is the input for tuning it.
-- **Multiple GPU instances.** The proxy can launch several instances and
-  balance requests across them, but this has been tested only against
-  simulated instances. It needs a run with two real ones, and GPU quota
-  for that many.
 - **Group-level burst eligibility and spending limits.** Bursting is on or
   off per model, for every key, and the monthly GPU-hour limit is one
   total. Opt-in bursting and per-group limits both need routing by group
@@ -356,7 +365,7 @@ and derives the first four):
 |---|---|
 | 8 concurrent requests per key | `KEY_MAX_PARALLEL` in [`scripts/provision_gateway_keys.py`](../scripts/provision_gateway_keys.py) |
 | 12,500 tokens/min per key | `KEY_MODEL_TPM_LIMIT` in the same script |
-| About 50,000 tokens/min, where the token limit starts | `tpm` on the model's gateway entries (50,000 each) and `saturation_threshold` in the gateway configuration |
+| About 75,000 tokens/min, where the token limit starts | `tpm` on the model's gateway entries (50,000 and 100,000) and `saturation_threshold` in the gateway configuration |
 | Overflow threshold, 16 | `max_parallel_requests` on the first gateway entry |
 | Scale-up trigger, 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in [`aws/ec2.env`](aws/ec2.env) |
 | Retry interval, 5 minutes | `RETRY_LAUNCH_S` in [`aws/ec2.env`](aws/ec2.env) |
@@ -490,9 +499,9 @@ gateway config stops pointing at it, or overflow hangs until it times out.
 
 - `./frontdoor.sh events`: this month's GPU hours against the cap, then
   the last 30 days (`events 7` for 7): wakes and whether they got a GPU,
-  zones with none, cold starts, GPU hours and cost, and overflow requests
-  per day: answered on AWS, or refused and why (starting, no GPU free,
-  asleep or over the cap).
+  zones with none, cold starts, GPU hours and cost, overflow requests
+  per day (answered on AWS, or refused and why: starting, no GPU free,
+  asleep or over the cap), and how many requests each instance answered.
 - `./frontdoor.sh check`: current state, last launch result, and GPU hours
   used and left this month.
 - `./frontdoor.sh watch`: follows a launch in progress, however it was
@@ -565,9 +574,10 @@ its weights are there.
 
 ### More than one GPU instance
 
-Set `MAX_GPU_INSTANCES` in `aws/ec2.env` (1 until changed), then
+Set `MAX_GPU_INSTANCES` in `aws/ec2.env` (2 now), then
 `./setup.sh && ./frontdoor.sh update`. `setup.sh` reports whether the GPU
-quota covers that many of the largest size.
+quota covers that many of the largest size. Then set the AWS entry's `tpm`
+in the gateway config to 50,000 times that number (Gateway setup, step 3).
 
 - Requests go to the oldest instance that has a free slot (8 each), so newer
   instances empty out and shut themselves down when load drops.
@@ -659,7 +669,7 @@ again if AWS can't take it:
       api_base: https://<GPU proxy IP>/v1
       api_key: os.environ/BURST_VLLM_API_KEY
       ssl_verify: /app/burst-frontdoor-cert.pem
-      tpm: 50000
+      tpm: 100000
       order: 2
   - model_name: qwen4-35b-a3b        # 3. on premises again, uncapped
     litellm_params:
@@ -681,16 +691,15 @@ Why these numbers:
 - **`max_parallel_requests: 16`:** the on-premises model runs 8 requests at once; 16
   lets 8 more queue briefly before AWS takes the rest. It counts per
   gateway worker, and `se-litellm` runs one.
-- **`tpm`:** 50,000 on entries 1 and 2 is what one deployment produces at
-  full load (about 54,000 tokens/min measured on premises), rounded down.
-  The rate limiter adds the entries up and treats the total, 100,000, as
-  the model's capacity: keys are held to their share past about half of
-  it, and at the total every key gets 429s (`Model capacity reached`). So
-  the AWS entry must carry what AWS can really produce. A lower value
-  caps the model below what the two can serve together and leaves the AWS
-  instance partly unused. With more than one instance allowed, multiply it
-  by `MAX_GPU_INSTANCES`. Entry 3 has no `tpm`: it is the same deployment
-  as entry 1.
+- **`tpm`:** 50,000 on entry 1 is what one deployment produces at full
+  load (about 54,000 tokens/min measured on premises), rounded down. Entry
+  2 is that times `MAX_GPU_INSTANCES` (2): 100,000. The rate limiter adds
+  the entries up and treats the total, 150,000, as the model's capacity:
+  keys are held to their share past about half of it, and at the total
+  every key gets 429s (`Model capacity reached`). So the AWS entry must
+  carry what AWS can really produce; a lower value caps the model below
+  what on premises and AWS can serve together and leaves AWS capacity
+  unused. Entry 3 has no `tpm`: it is the same deployment as entry 1.
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
   `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
   underneath; checked to send and return the same thing (image inputs not
@@ -762,13 +771,42 @@ Done on December 22:
 
 Remaining, in order:
 
-1. **Switch the real model over** and remove the test model
+1. **Run two real GPU instances.** About $5 and 40 minutes, on the test
+   model. Use a key without the limit of 8 concurrent requests (any key
+   before step 3, or the benchmark key).
+   - CloudShell: pick up the new maximum and start the first instance.
+     `check` should show `"max_instances": 2`.
+     ```bash
+     cd ~/BadgerInfer && git pull -q && cd burst_prototype/aws && ./setup.sh && ./frontdoor.sh update && ./frontdoor.sh check && ./frontdoor.sh wake && ./frontdoor.sh watch
+     ```
+   - PowerShell, once that says `READY`: 13 at once, so 1 stays on
+     premises, 8 fill the first instance and 4 find it full.
+     ```powershell
+     python burst_prototype\burst_test.py --parallel 13 --max-tokens 1000 --rounds 30 --every 20
+     ```
+   - CloudShell, after the first round has printed: follow the second
+     instance, then list both.
+     ```bash
+     cd ~/BadgerInfer/burst_prototype/aws && ./frontdoor.sh watch && ./frontdoor.sh check
+     ```
+   - CloudShell, when the PowerShell run has finished:
+     ```bash
+     cd ~/BadgerInfer/burst_prototype/aws && ./stop.sh; sleep 30; ./frontdoor.sh events 1
+     ```
+     The `sleep` gives the proxy, which checks every 10 seconds, time to notice both instances are gone
+     and record their request counts.
+
+   Expected: every answer is `200`; a second instance launches during
+   the first rounds and is `READY` 7–10 minutes later; `check` lists two
+   instances; `events` shows both with the number of requests each
+   answered, the older one more.
+2. **Switch the real model over** and remove the test model
    (Gateway setup, step 5). Confirm an ordinary request still answers.
-2. **Give existing keys the limit of 8 concurrent requests**, so one key
+3. **Give existing keys the limit of 8 concurrent requests**, so one key
    can't start a burst by itself:
    `python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply`
    (leave off `--apply` to see the changes first).
-3. **Test rate limiting while AWS is serving**, at a quiet time: it fills
+4. **Test rate limiting while AWS is serving**, at a quiet time: it fills
    the model for about 5 minutes. Start a GPU instance ("Testing"), then
    use two PowerShell windows.
    - Window A, with the benchmark key, fills on premises:
@@ -781,10 +819,14 @@ Remaining, in order:
      ```
 
    Expected: window B gets `200`s at first, some of them from AWS, then
-   `429`s within a few rounds, once it passes its 12,500 tokens/min.
-   Window A gets only `200`s. No `429`s in window B, or errors in window A, would mean the
-   limit does not behave as described under "Rate limits".
-4. **Campus network, later.** When the gateway moves to the Research
+   `429`s within a few rounds, once it passes its 12,500 tokens/min
+   (about 208 tokens/s).
+   Window A gets only `200`s. Errors in window A would mean the limit
+   does not behave as described under "Rate limits". The two windows
+   together produce up to about 100,000 tokens/min, so with
+   `saturation_threshold` left at 0.5 (the limit starting at 75,000)
+   window B may see few `429`s or none.
+5. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions (Gateway setup, step 1).
 
