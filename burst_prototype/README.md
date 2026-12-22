@@ -73,9 +73,10 @@ capacity no key is token-limited; once it is near capacity each key is
 held to 12,500, a quarter of the total.
 
 Because that figure is fixed and counts on-premises and AWS output
-together, the token limit may restrict heavy users even when AWS has spare
-capacity. Making it responsive to available AWS capacity remains an area
-for improvement.
+together, a key past its share can receive 429s while AWS has spare
+capacity. That also caps how much AWS capacity one key can consume.
+Whether to relax the token limit while AWS is serving is a policy choice,
+made with one setting (`tpm` on the AWS entry, Gateway setup, step 3).
 
 See `docs/rate-limits.md` and `scripts/calibrate_limits.py` for
 configuration and calibration.
@@ -261,7 +262,7 @@ Before enabling bursting:
 
 Further development:
 
-- Dynamically adjust rate limits based on available serving capacity.
+- Decide whether the token limit should relax while AWS is serving.
 - Tune the overflow threshold from logged demand.
 - Validate autoscaling across multiple AWS GPU instances.
 - Implement group-level burst eligibility and spending limits.
