@@ -151,15 +151,24 @@ Whether an AWS GPU instance is READY depends on its state:
     └───────────── 20 minutes with no requests running or waiting ─────────────┘
 ```
 
-Every number in the diagrams is a setting: 16 is `max_parallel_requests` in
-the gateway configuration, the per-key numbers are set on the keys and the
-model (`docs/rate-limits.md`), and the rest are in `aws/ec2.env`.
+Each number above and where it is set. `scripts/calibrate_limits.py`
+measures a model and derives the first four.
 
-| Parameter | Current configuration |
-|---|---|
-| Capacity | Up to `MAX_GPU_INSTANCES` GPU instances, 8 concurrent sequences each. Currently 1 |
-| Additional instance | Launched when every running instance has 8 concurrent requests and 3 more arrive within 2 minutes |
-| AWS regions | Ohio, Oregon, N. Virginia |
+| Number | Value | Set in |
+|---|---|---|
+| Concurrent requests per key | 8 | `KEY_MAX_PARALLEL` in `scripts/provision_gateway_keys.py` |
+| Token share per key | 12,500 tokens/min | `KEY_MODEL_TPM_LIMIT` in the same script |
+| Total at which the token limit starts | About 50,000 tokens/min | `tpm` on the model's gateway entries (50,000 and 25,000) |
+| Burst threshold | 16 concurrent requests | `max_parallel_requests` on the first gateway entry |
+| Refused requests that launch an instance | 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in `aws/ec2.env` |
+| Wait after a failed launch | 5 minutes | `RETRY_LAUNCH_S` in `aws/ec2.env` |
+| Idle time before shutdown | 20 minutes | `IDLE_MINUTES` in `aws/ec2.env` |
+| GPU instances | Up to 1, 8 concurrent sequences each | `MAX_GPU_INSTANCES`, `SEQS_PER_INSTANCE` in `aws/ec2.env` |
+| AWS regions | Ohio, Oregon, N. Virginia | `REGIONS` in `aws/ec2.env` |
+
+The 7 minutes from launch to READY is measured, not set. With more than
+one instance allowed, another is launched when every running instance has
+8 concurrent requests and 3 more arrive within 2 minutes.
 
 The AWS entry has no concurrency cap. Once an instance is READY,
 every request beyond the 16 goes to it, and those beyond its 8 concurrent
@@ -667,8 +676,8 @@ Each entry also gets `model_info: access_groups: ["general"]` like the
 other models.
 
 For another model, `python scripts/calibrate_limits.py --model <name>
---tok-s <rate> --burst` prints these entries with that model's numbers,
-from one throughput measurement (`docs/rate-limits.md`).
+--burst` measures it and prints these entries with its numbers
+(`docs/rate-limits.md`).
 
 Why these numbers:
 

@@ -49,40 +49,43 @@ Current values: 8 requests in progress per key, and
 
 ## Setting limits for a new model
 
-### 1. Measure output throughput with every slot busy
+### 1. Measure the model and work out the two numbers
 
-You need generation (output) tokens per second while the workload runs
-as many requests as its `--max-num-seqs` allows. Use either source:
+```powershell
+$env:OPENAI_API_KEY = op read "op://<vault>/<benchmark key item>/credential"; python scripts/calibrate_limits.py --model <model name>
+```
 
-- **The vLLM log.** In the Run:ai UI, open the workload's logs and look
-  for lines like
+The script sends as many requests at once as the model runs (8; pass
+`--max-num-seqs` if the workload uses another number) through the
+gateway, measures generation tokens per second over three rounds, and
+prints the two numbers with the lines to paste in steps 2 and 3. It takes
+about a minute and changes nothing. Add `--burst` to get the cloud-burst
+settings as well (`burst_prototype/README.md`).
+
+- **Use the benchmark key** (alias `capacity-benchmark`). Ordinary keys
+  are rate-limited, which would cap the measurement.
+- **Run it when the model is quiet.** The pilot GPUs are shared: the run
+  slows other users for that minute, and their traffic lowers the result.
+  The script warns when requests had to wait, which means the model was
+  busy or runs fewer requests at once than you told it.
+
+To skip the measurement and use a number you already have:
+
+- `--vllm-log <file>`: vLLM log lines copied from the workload's logs in
+  the Run:ai UI, like
 
   ```
   Avg prompt throughput: ... tokens/s, Avg generation throughput: 905.2 tokens/s, Running: 8 reqs, Waiting: 0 reqs
   ```
 
-  Take the generation throughput from lines where `Running` equals
-  `--max-num-seqs`. Use several lines in a row, not one. If nothing has
-  filled the model yet, use the benchmark.
-- **The benchmark.** Run [`capacity_bench/pilot/bench.py`](../capacity_bench/pilot/BENCH_README.md)
-  with `--concurrency` set to `--max-num-seqs`, and read
-  `output_tok_s_total` from that level in `summary.csv`.
-
-Use generation throughput, not prompt throughput. Prefill runs about ten
-times faster and the limiter doesn't count it.
-
-### 2. Work out the two numbers
-
-```powershell
-python scripts/calibrate_limits.py --model <model name> --tok-s <generation tok/s>
-```
-
-It prints the two numbers and the lines to paste in steps 3 and 4, and
-changes nothing. It can also read the measurement itself:
-`--vllm-log <file>` takes vLLM log lines copied from the Run:ai UI, and
-`--bench-summary summary.csv` takes the benchmark's output. Add
-`--max-num-seqs` if the workload doesn't use 8, and `--burst` to get the
-cloud-burst settings as well (`burst_prototype/README.md`).
+  It uses the lines where `Running` equals `--max-num-seqs` and needs at
+  least three.
+- `--bench-summary summary.csv`: output of
+  [`capacity_bench/pilot/bench.py`](../capacity_bench/pilot/BENCH_README.md)
+  run with `--concurrency` set to `--max-num-seqs`.
+- `--tok-s <number>`: generation (output) tokens per second with every
+  slot busy. Not prompt throughput: prefill runs about ten times faster
+  and the limiter doesn't count it.
 
 The rules it applies:
 
@@ -100,14 +103,14 @@ parallel goes over.
 For Qwen4: 905 × 60 = 54,300 a minute, so `tpm: 50000`, and the share
 is 12500.
 
-### 3. Add the model `tpm` to the gateway config
+### 2. Add the model `tpm` to the gateway config
 
 In the `se-litellm` repo, add `tpm: <number>` to the model's
 `litellm_params` in `config/litellm_config.yaml`, with a comment saying
 where the number came from and when. Merge, and wait for the pipeline to
 finish.
 
-### 4. Give the keys their share
+### 3. Give the keys their share
 
 Add the model to `KEY_MODEL_TPM_LIMIT` at the top of
 `scripts/provision_gateway_keys.py`, commit it, then apply it to the
@@ -167,7 +170,7 @@ the key has a limit for.
 
 Keys minted after this get both limits automatically.
 
-### 5. Check it
+### 4. Check it
 
 In the dashboard: **Virtual Keys**, click a key, then the **Settings**
 tab. Under **Rate Limits**, **Model TPM Limits** should list the model
