@@ -325,12 +325,12 @@ an account requested as high-risk
 For one `g7e.2xlarge` in Ohio, from AWS's public price list of December
 18, 2026:
 
-| Option | Guarantees a GPU | Commitment | Cost |
-|---|---|---|---|
-| On demand (current) | No | None | $3.36 per GPU hour used |
-| On-Demand Capacity Reservation | Yes, in one zone | None; can be cancelled at any time | $2,455 a month, used or not |
-| Savings Plan, 1 year | No | 1 year | $1,547 a month, used or not |
-| Savings Plan, 3 years | No | 3 years | $1,061 a month, used or not |
+| Option | Guarantees a GPU | Commitment | Per hour | All month (730 hours) | Billed for |
+|---|---|---|---|---|---|
+| On demand (current) | No | None | $3.36 | $2,455 | Hours used only |
+| On-Demand Capacity Reservation | Yes, in one zone | None; can be cancelled at any time | $3.36 | $2,455 | Every hour, used or not |
+| Savings Plan, 1 year | No | 1 year | $2.12 | $1,547 | Every hour, used or not |
+| Savings Plan, 3 years | No | 3 years | $1.45 | $1,061 | Every hour, used or not |
 
 - A Savings Plan discount also covers a capacity reservation, so the two
   together give a guaranteed GPU at the Savings Plan price.
