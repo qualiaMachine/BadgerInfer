@@ -217,7 +217,7 @@ participating units or research groups.
 |---|---|---|
 | AWS-served tokens | Ruled out | Charges whichever group's requests happened to be routed to AWS, not the groups that filled on-premises capacity. |
 | Total token usage | Under consideration | Simple to administer, but charges groups for usage during periods when on-premises capacity was sufficient. |
-| Token usage during burst periods | Under consideration | Distributes costs among the groups using the service while additional capacity is provisioned, wherever their requests were served. |
+| Token usage during burst periods | Under consideration | Distributes costs among the groups using the service while additional capacity is provisioned, wherever their requests were served. Gives groups a reason to move work to off-peak hours, which helps or not depending on how those hours are meant to be used (for example, for fine-tuning). |
 
 Hardware ownership must be factored into whichever approach is chosen.
 Units are expected to have first priority on their own GPUs and to lend
