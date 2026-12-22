@@ -748,7 +748,6 @@ Done on December 22:
 - **Wake test on the real gateway** (`--rounds 20`, in the one-user test),
   starting with AWS asleep: every answer `pilot` and `200` for 9.6
   minutes, then `AWS`.
-
 - **Announcement to users**, covering AWS overflow and the limit of 8
   concurrent requests per key, both taking effect in early January.
 
