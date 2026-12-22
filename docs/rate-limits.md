@@ -27,7 +27,7 @@ The share takes two numbers per model, kept in two places:
 
 | Number | What it is | Where it lives |
 |---|---|---|
-| Model `tpm` | Output tokens per minute the model sustains with every slot busy. The limiter treats the model as busy past about two-thirds of this | `litellm_params` of the model's block in `config/litellm_config.yaml` (`se-litellm` repo). Changes by merge request |
+| Model `tpm` | Output tokens per minute the model sustains with every slot busy. The limiter treats the model as busy past about two-thirds of this, and at the full value every key gets 429s (`Model capacity reached`). A model with several entries under one name gets the sum of their `tpm` | `litellm_params` of the model's block in `config/litellm_config.yaml` (`se-litellm` repo). Changes by merge request |
 | Per-key share | `model_tpm_limit` on each key | Key rows in the gateway database. Set by `scripts/provision_gateway_keys.py`, from `KEY_MODEL_TPM_LIMIT` at the top of the script |
 
 Give keys a share only for models that have `tpm` in the config. On a

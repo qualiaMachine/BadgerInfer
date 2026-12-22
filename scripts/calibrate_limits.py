@@ -47,8 +47,6 @@ from pathlib import Path
 HEADROOM = 0.10        # taken off the measured rate before rounding
 KEYS_PER_MODEL = 4     # a key's share is the model tpm divided by this
 BURST_QUEUE = 2        # burst threshold = this x max-num-seqs
-AWS_TPM_FRACTION = 0.5
-SATURATION = 2 / 3     # where the limiter was seen to start holding keys to their share
 
 LOG_LINE = re.compile(
     r"Avg generation throughput:\s*([\d.]+)\s*tokens/s.*?Running:\s*(\d+)\s*reqs")
@@ -271,15 +269,16 @@ def main():
 
     if a.burst:
         threshold = BURST_QUEUE * seqs
-        aws_tpm = int(tpm * AWS_TPM_FRACTION)
-        starts = int((tpm + aws_tpm) * SATURATION)
+        aws_tpm = tpm
         print()
         print("Bursting")
         print(f"  burst threshold     {threshold:>8}   {BURST_QUEUE} x --max-num-seqs "
               f"({seqs} running, {seqs} queued)")
-        print(f"  AWS tpm             {aws_tpm:>8,}   model tpm / 2, so the token limit starts at")
-        print(f"                                 about 2/3 x ({tpm:,} + {aws_tpm:,}) = {starts:,},")
-        print("                                 what on premises alone can do")
+        print(f"  AWS tpm             {aws_tpm:>8,}   the same as on premises: one AWS instance has the")
+        print("                                 same GPU and slots. The gateway adds the entries'")
+        print(f"                                 tpm into the model's hard cap ({tpm + aws_tpm:,}), so a")
+        print("                                 lower value would leave the instance partly unused.")
+        print("                                 Multiply by MAX_GPU_INSTANCES if that is above 1.")
         print()
         print("Where they go")
         print("  3. se-litellm, config/litellm_config.yaml: three entries, same name")
