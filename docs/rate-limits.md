@@ -27,7 +27,7 @@ The share takes two numbers per model, kept in two places:
 
 | Number | What it is | Where it lives |
 |---|---|---|
-| Model `tpm` | Output tokens per minute the model sustains with every slot busy. The limiter treats the model as busy past about two-thirds of this, and at the full value every key gets 429s (`Model capacity reached`). A model with several entries under one name gets the sum of their `tpm` | `litellm_params` of the model's block in `config/litellm_config.yaml` (`se-litellm` repo). Changes by merge request |
+| Model `tpm` | Output tokens per minute the model sustains with every slot busy. The limiter treats the model as busy past a fraction of this (`saturation_threshold` in the gateway config: 0.5, or 0.17 once bursting is configured, see [`burst_prototype/README.md`](../burst_prototype/README.md)), and at the full value every key gets 429s (`Model capacity reached`). A model with several entries under one name gets the sum of their `tpm` | `litellm_params` of the model's block in `config/litellm_config.yaml` (`se-litellm` repo). Changes by merge request |
 | Per-key share | `model_tpm_limit` on each key | Key rows in the gateway database. Set by `scripts/provision_gateway_keys.py`, from `KEY_MODEL_TPM_LIMIT` at the top of the script |
 
 Give keys a share only for models that have `tpm` in the config. On a
@@ -221,6 +221,7 @@ fake model to the config that answers instantly and uses no GPU:
 
 Mint a key with `model_tpm_limit` `{"zz-limit-test": 200}` and send
 requests in a loop. It should keep going past 200 tokens and get a 429
-naming the saturated model at about 660, two-thirds of the 1000. If it
+naming the saturated model somewhat past `saturation_threshold` of the
+1000: at about 660 with 0.5, about 360 with 0.17. If it
 stops at 200, borrowing is off. Remove the model and delete the key
 afterwards.

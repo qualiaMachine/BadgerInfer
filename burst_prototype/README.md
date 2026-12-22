@@ -64,7 +64,7 @@ request over either limit receives a 429.
 | Limit | Enforcement |
 |---|---|
 | 8 concurrent requests | Always |
-| 12,500 output tokens/min (about 208 tokens/s) | When combined output across all users exceeds approximately 75,000 tokens/min (1,250 tokens/s) |
+| 12,500 output tokens/min (about 208 tokens/s) | When combined output across all users exceeds approximately 25,000 tokens/min (about 420 tokens/s) |
 
 The concurrency limit prevents a single API key from triggering a burst on
 its own. A single request generates about 160 tokens/s, so a key reaches
@@ -82,16 +82,16 @@ tokens/min measured there, and 100,000 for AWS, which is two instances of
 the same capacity. LiteLLM adds them up (150,000) and uses the total in
 two ways:
 
-- Past about half of the total, 75,000 tokens/min, it holds each key to
-  12,500. Below that no key is token-limited.
+- Past a set fraction of the total, it holds each key to 12,500. The
+  fraction (`saturation_threshold`) is 0.17, about 25,000 tokens/min.
+  Below that no key is token-limited.
 - At the total, every key receives 429s until output drops.
 
 Neither point changes with the number of users or with whether AWS is
-running. On premises alone produces at most about 54,000, so as
-configured the per-key token limit applies only once AWS is serving.
-While AWS is asleep or unavailable, a key is held back only by the limit
-of 8 concurrent requests. Lowering `saturation_threshold` in the gateway
-configuration starts the token limit earlier ("Outstanding work").
+running. 25,000 is where the limit started before bursting (half of the
+on-premises 50,000), and about half of what on premises produces at full
+load, so the limit works the same with AWS serving, asleep or
+unavailable.
 
 See [`docs/rate-limits.md`](../docs/rate-limits.md) and [`scripts/calibrate_limits.py`](../scripts/calibrate_limits.py) for
 configuration and calibration.
@@ -294,23 +294,6 @@ Before enabling bursting:
   balancing requests across them has run only against simulated instances.
   A run with two real ones is the first remaining step under "Going to
   production".
-- **Where the per-key token limit starts.** LiteLLM begins holding keys to
-  their 12,500 tokens/min when the model's combined output passes a
-  fraction of its configured capacity: `saturation_threshold`, 0.5 on the
-  gateway.
-  - Today the capacity is 50,000 (on premises only), so the limit starts
-    at about 25,000 tokens/min.
-  - With the AWS entry added the capacity is 150,000, so the limit starts
-    at about 75,000. On premises alone cannot produce that, so no key is
-    token-limited while AWS is asleep, has no GPU available or is out of
-    monthly hours.
-
-  The choice, to make when the model is switched over: leave it, so that
-  heavy use starts a burst and draws no 429s, or lower
-  `saturation_threshold` so the limit also works without AWS. 0.17 starts
-  it at 25,000 as today; 0.33 starts it at 50,000, when on premises is
-  full. The setting applies to every model on the gateway that has a
-  `tpm`.
 - **Operational alerts.** The only notification today is AWS's budget
   email at 50% and 100% of the monthly budget. Nothing reports when a
   burst starts, when no GPU can be found, or when the monthly GPU-hour
@@ -365,7 +348,7 @@ and derives the first four):
 |---|---|
 | 8 concurrent requests per key | `KEY_MAX_PARALLEL` in [`scripts/provision_gateway_keys.py`](../scripts/provision_gateway_keys.py) |
 | 12,500 tokens/min per key | `KEY_MODEL_TPM_LIMIT` in the same script |
-| About 75,000 tokens/min, where the token limit starts | `tpm` on the model's gateway entries (50,000 and 100,000) and `saturation_threshold` in the gateway configuration |
+| About 25,000 tokens/min, where the token limit starts | `saturation_threshold` (0.17) in the gateway configuration, applied to the sum of `tpm` on the model's entries (50,000 and 100,000) |
 | Overflow threshold, 16 | `max_parallel_requests` on the first gateway entry |
 | Scale-up trigger, 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in [`aws/ec2.env`](aws/ec2.env) |
 | Retry interval, 5 minutes | `RETRY_LAUNCH_S` in [`aws/ec2.env`](aws/ec2.env) |
@@ -680,7 +663,13 @@ again if AWS can't take it:
 ```
 
 Each entry also gets `model_info: access_groups: ["general"]` like the
-other models.
+other models. One existing setting changes with them:
+
+```
+litellm_settings:
+  priority_reservation_settings:
+    saturation_threshold: 0.17       # was 0.5
+```
 
 For another model, `python scripts/calibrate_limits.py --model <name>
 --burst` measures it and prints these entries with its numbers
@@ -700,6 +689,16 @@ Why these numbers:
   carry what AWS can really produce; a lower value caps the model below
   what on premises and AWS can serve together and leaves AWS capacity
   unused. Entry 3 has no `tpm`: it is the same deployment as entry 1.
+- **`saturation_threshold: 0.17`:** the fraction of the model's capacity
+  past which keys are held to their share. 0.17 of 150,000 is about
+  25,000 tokens/min, where the limit started before bursting (0.5 of
+  50,000). Left at 0.5 it would start at 75,000, more than on premises
+  alone can produce, so no key would be token-limited while AWS is asleep
+  or unavailable. In a local test with 0.17 the first 429s came at about
+  37,000, with AWS answering and with AWS unavailable, because tokens are
+  counted when a response finishes. The setting is one value for every
+  model with a `tpm` (today only this one): 25,000 divided by the sum of
+  this model's `tpm`, so it changes with `MAX_GPU_INSTANCES`.
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
   `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
   underneath; checked to send and return the same thing (image inputs not
@@ -746,10 +745,11 @@ team.
 
 This turns bursting on for everyone who uses `qwen4-35b-a3b`. Add
 `order: 1` and `max_parallel_requests: 16` to the existing
-`qwen4-35b-a3b` entry, and add entries 2 and 3. Users don't need new
-keys.
+`qwen4-35b-a3b` entry, add entries 2 and 3, and set
+`saturation_threshold` to 0.17 (step 3). Users don't need new keys.
 
-To turn bursting off, delete entry 2. Don't take the GPU proxy down while
+To turn bursting off, delete entry 2 and set `saturation_threshold` back
+to 0.5. Don't take the GPU proxy down while
 the config points at it: requests would hang until they time out.
 
 To see what stayed on premises versus AWS, use the gateway's spend logs:
@@ -821,11 +821,9 @@ Remaining, in order:
    Expected: window B gets `200`s at first, some of them from AWS, then
    `429`s within a few rounds, once it passes its 12,500 tokens/min
    (about 208 tokens/s).
-   Window A gets only `200`s. Errors in window A would mean the limit
-   does not behave as described under "Rate limits". The two windows
-   together produce up to about 100,000 tokens/min, so with
-   `saturation_threshold` left at 0.5 (the limit starting at 75,000)
-   window B may see few `429`s or none.
+   Window A gets only `200`s. No `429`s in window B, or errors in
+   window A, would mean the limit does not behave as described under
+   "Rate limits".
 5. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions (Gateway setup, step 1).
