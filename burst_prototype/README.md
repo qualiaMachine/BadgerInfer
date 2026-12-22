@@ -260,21 +260,58 @@ account requested as high-risk
 
 Before enabling bursting:
 
-- Validate cold-start fallback and API key rotation through the production
-  gateway.
-- Test rate limiting while AWS is serving requests.
-- Apply concurrency limits to existing API keys.
-- Configure operational alerts.
-- Establish cost recovery and operational responsibilities.
+- **Cold-start fallback on the production gateway.** While AWS is asleep
+  or starting, overflow requests should return to the on-premises queue
+  with no errors reaching users. The December 21 gateway test ran with AWS
+  already awake, so this path has not been run on the production gateway.
+- **API key rotation.** The gateway and the GPU proxy share an API key,
+  and the one used in testing must be replaced. During a rotation the two
+  briefly disagree and the proxy answers 401. It needs confirming that the
+  gateway then falls back on premises instead of passing the error to
+  users.
+- **Rate limiting while AWS is serving.** The token limit is live on
+  premises, but its behaviour with AWS running is untested. One heavy key
+  should be run against a running instance to see at what combined output
+  429s begin.
+- **Concurrency limit on existing keys.** Keys issued before the limit of
+  8 concurrent requests was added do not have it. Until the key script is
+  rerun, one such key can exceed the overflow threshold and launch an AWS
+  instance alone.
+- **Operational alerts.** The only notification today is AWS's budget
+  email at 50% and 100% of the monthly budget. Nothing reports when a
+  burst starts, when no GPU can be found, or when the monthly GPU-hour
+  limit is reached; the proxy's event log has to be read by hand.
+- **Cost recovery.** A billing approach has to be chosen ("Cost recovery")
+  and a monthly report built from the usage data. Neither exists.
+- **Operational responsibilities.** Not yet assigned: who watches spend
+  and the event log, who updates the AWS copy when the on-premises model
+  changes, who rotates the key, and who responds when bursting fails.
 
 Further development:
 
-- Decide whether the token limit should relax while AWS is serving.
-- Tune the overflow threshold from logged demand.
-- Validate autoscaling across multiple AWS GPU instances.
-- Implement group-level burst eligibility and spending limits.
-- Automate synchronization of model weights and vLLM configurations across
-  deployments.
+- **Token limit while AWS is serving.** As configured, a key past 12,500
+  tokens/min can receive 429s while AWS has room. Rating the AWS entry
+  higher removes that, but also removes the token limit whenever AWS is
+  asleep or unavailable. To be decided after the rate-limit test above.
+- **Overflow threshold.** 16 was set as twice the model's 8 concurrent
+  sequences, not measured. A lower value bursts sooner and costs more; a
+  higher one leaves users longer in the on-premises queue. The event log's
+  record of overflow requests is the input for tuning it.
+- **Multiple GPU instances.** The proxy can launch several instances and
+  balance requests across them, but this has been tested only against
+  simulated instances. It needs a run with two real ones, and GPU quota
+  for that many.
+- **Group-level burst eligibility and spending limits.** Bursting is on or
+  off per model, for every key, and the monthly GPU-hour limit is one
+  total. Opt-in bursting and per-group limits both need routing by group
+  in the gateway, which is not built.
+- **Model synchronization.** When the on-premises image, vLLM arguments or
+  weights change, the AWS copy is updated by hand ("Updating AWS to match
+  on premises"), and nothing checks that the two match. If they drift,
+  responses differ depending on where a request is served. Adding bursting
+  for another model repeats the storage, calibration and gateway steps by
+  hand. Both should be automated, starting with the general-purpose model,
+  which changes most often and will burst most.
 
 ## Deployment and operations
 
@@ -706,16 +743,7 @@ To see what stayed on premises versus AWS, use the gateway's spend logs:
    (leave off `--apply` to see the changes first).
 4. **Switch the real model over** and remove the test model
    (Gateway setup, step 5).
-5. **Keep AWS in step with on premises.** When the on-premises vLLM image,
-   arguments or weights change, AWS must change too
-   ("Updating AWS to match on premises"). Nothing
-   checks this; if they drift, answers differ depending on which one
-   responds.
-6. **Alerts.** Spend is capped, but nobody is told when bursts happen,
-   fail to find a GPU, or hit the monthly cap; the budget email only covers
-   the total bill. Until that's built, check `./frontdoor.sh events`
-   weekly.
-7. **Campus network, later.** When the gateway moves to the Research
+5. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions (Gateway setup, step 1).
 
