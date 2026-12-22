@@ -18,8 +18,8 @@ Users ──▶ LiteLLM ────┤
                       └──▶ GPU proxy ──▶ AWS vLLM instance(s)
 ```
 
-LiteLLM prioritizes on-premises deployments. Once a configurable
-concurrency threshold is reached, additional requests are routed to AWS.
+LiteLLM prioritizes on-premises deployments. Once a concurrency threshold
+is reached, additional requests are routed to AWS.
 
 The GPU proxy ([`aws/frontdoor.py`](aws/frontdoor.py)) is a lightweight
 always-on EC2 instance that handles GPU provisioning, request forwarding
@@ -185,10 +185,10 @@ not yet been confirmed.
 
 ## Spending controls
 
-- Configurable monthly GPU-hour limit (`MAX_GPU_HOURS_MONTH`).
-- Configurable maximum number of concurrent GPU instances.
+- Monthly GPU-hour limit (`MAX_GPU_HOURS_MONTH`).
+- Maximum number of concurrent GPU instances.
 - Automatic termination of idle, failed or unresponsive instances.
-- AWS Budget alerts at configurable spending thresholds.
+- AWS Budget alerts at set spending thresholds.
 
 The GPU-hour limit is enforced across all burst instances. Active requests
 are allowed to finish when the limit is reached, so actual usage may
