@@ -24,8 +24,11 @@ concurrency threshold is reached, additional requests are routed to AWS.
 The GPU proxy ([`aws/frontdoor.py`](aws/frontdoor.py)) is a lightweight
 always-on EC2 instance that handles GPU provisioning, request forwarding
 and usage accounting. Each GPU instance runs the same model weights, vLLM
-version and arguments as its on-premises counterpart. Users cannot reach
-either AWS instance directly.
+version and arguments as its on-premises counterpart.
+
+AWS instances accept requests only from the gateway. In this prototype
+they serve overflow for `qwen4-35b-a3b`; serving a model from AWS alone is
+a separate option, noted under "AWS deployment options".
 
 ## Routing and autoscaling
 
