@@ -745,16 +745,16 @@ To see what stayed on premises versus AWS, use the gateway's spend logs:
 2. **Run the wake test on the real gateway** (`--rounds 20`, in the
    one-user test). It checks the common case:
    AWS asleep, overflow goes back on premises with no errors.
-3. **Announce the change to users** before the next two steps, since both
-   are visible to them: requests to `qwen4-35b-a3b` may be processed on AWS
-   during busy periods ([usage policy](../docs/usage-policy.md)), and each
-   key is limited to 8 concurrent requests.
-4. **Give existing keys the limit of 8 concurrent requests**, so one key
+3. **Switch the real model over** and remove the test model
+   (Gateway setup, step 5). Confirm an ordinary request still answers.
+4. **Announce the change to users** before the next step, which they can
+   see at once: requests to `qwen4-35b-a3b` may be processed on AWS during
+   busy periods ([usage policy](../docs/usage-policy.md)), and each key is
+   limited to 8 concurrent requests.
+5. **Give existing keys the limit of 8 concurrent requests**, so one key
    can't start a burst by itself:
    `python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply`
    (leave off `--apply` to see the changes first).
-5. **Switch the real model over** and remove the test model
-   (Gateway setup, step 5).
 6. **Test rate limiting while AWS is serving**, at a quiet time: it fills
    the model for about 5 minutes. Start a GPU instance ("Testing"), then
    use two PowerShell windows.
