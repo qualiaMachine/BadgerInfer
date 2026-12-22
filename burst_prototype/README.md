@@ -242,6 +242,33 @@ overflow demand measured once bursting is on.
 Cost controls are idle shutdown, a monthly GPU-hour limit, and AWS Budget
 alerts.
 
+### Compared with reserving capacity
+
+For one `g7e.2xlarge` in Ohio, from AWS's public price list of December
+18, 2026:
+
+| Option | Guarantees a GPU | Commitment | Cost |
+|---|---|---|---|
+| On demand (current) | No | None | $3.36 per GPU hour used |
+| On-Demand Capacity Reservation | Yes, in one zone | None; can be cancelled at any time | $2,455 a month, used or not |
+| Savings Plan, 1 year | No | 1 year | $1,547 a month, used or not |
+| Savings Plan, 3 years | No | 3 years | $1,061 a month, used or not |
+
+- A Savings Plan discount also covers a capacity reservation, so the two
+  together give a guaranteed GPU at the Savings Plan price.
+- On demand is cheaper below about 460 GPU hours a month against the
+  1-year plan, and below about 315 against the 3-year plan. The test
+  setting is 40.
+- An instance paid for all month would be left running, which also
+  removes the 7-minute cold start.
+- The Savings Plan prices are for an EC2 Instance Savings Plan with no
+  upfront payment, which applies only to `g7e` in Ohio. A Compute Savings
+  Plan, usable on any instance family and region, costs $1,933 a month
+  (1 year) or $1,432 (3 years).
+- AWS's price list has no Reserved Instance prices for `g7e` in Ohio, and
+  Capacity Blocks for ML are offered for P-family instances only.
+- Whether this UW account can buy a Savings Plan has not been checked.
+
 Instances carry UW–Madison's approved cost allocation tags
 ([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
 plus `Model` on GPU instances. Instance disks, S3 buckets and ECR
@@ -315,7 +342,7 @@ an account requested as high-risk
 | EC2 with custom autoscaling | Selected. Each launch searches every zone in three regions and three instance sizes within seconds, and can use Spot. Also gives control over regional failover and vLLM configuration. |
 | SageMaker scale-to-zero | Unable to provision a suitable GPU in seven attempts across two regions and two accounts. Each attempt covers one region, takes 15–20 minutes to fail, and cannot use Spot. A 60-second request limit, 20–30 minute cold starts and the need for AWS credentials on the gateway were additional concerns. |
 | Bedrock | Hosted models differ from ours. Custom Model Import does not support the Qwen4 architecture or quantized weights and is limited to 128K context. |
-| EC2 Capacity Reservations | Not yet evaluated. To be decided from the demand measured while running on demand. |
+| EC2 Capacity Reservations and Savings Plans | Not used yet. Prices are under "Compared with reserving capacity"; whether to reserve is to be decided from the demand measured while running on demand. |
 
 ### Direct access to cloud-hosted models
 
