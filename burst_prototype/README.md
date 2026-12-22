@@ -199,14 +199,18 @@ not yet been confirmed.
 
 ## Spending controls
 
-- Monthly GPU-hour limit (`MAX_GPU_HOURS_MONTH`).
-- Maximum number of concurrent GPU instances.
-- Automatic termination of idle, failed or unresponsive instances.
-- AWS Budget alerts at set spending thresholds.
+| Control | Behavior | Setting in [`aws/ec2.env`](aws/ec2.env) |
+|---|---|---|
+| Monthly GPU-hour limit | Counted across all instances. At the limit the proxy launches nothing and sends nothing more to AWS until the next month; overflow stays on premises. | `MAX_GPU_HOURS_MONTH` (40) |
+| Instance limit | Caps the number of GPU instances running at once. | `MAX_GPU_INSTANCES` (1) |
+| Idle shutdown | An instance deletes itself, disk included, after 20 minutes with no requests. One whose vLLM never starts is deleted after about 50 minutes. | `IDLE_MINUTES` (20) |
+| Backstop deletion | If an instance hangs and cannot shut itself down, an AWS schedule deletes it within 60 minutes. The proxy pushes that time out while the instance is healthy and serving requests. | `DEADMAN_MINUTES` (60) |
+| Launch permissions | The proxy's role can launch only the listed `g7e` sizes, tagged as this project's. | `INSTANCE_TYPES` |
+| AWS Budget email | Sent at 50% and 100% of the monthly budget. AWS billing data lags by hours, so it is a warning, not a stop. | `BUDGET_USD` (100) |
 
-The GPU-hour limit is enforced across all burst instances. Active requests
-are allowed to finish when the limit is reached, so actual usage may
-slightly exceed it.
+An instance running when the monthly limit is reached finishes the
+requests it has and then shuts down idle, so the limit can be exceeded by
+those requests plus 20 minutes.
 
 ## Cost recovery
 
@@ -342,30 +346,6 @@ secrets are in this repo: the API key, TLS key and gateway IP live in
 [SSM Parameter Store](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html),
 AWS's built-in store for configuration values and secrets. The keys are
 stored encrypted, and the instances read them through their IAM roles.
-
-### What keeps it from running up a bill
-
-- **Monthly cap:** at most `MAX_GPU_HOURS_MONTH` GPU instance hours per
-  calendar month (40). The GPU proxy adds up this month's hours from its
-  event log; once they're used up it launches nothing more and sends
-  nothing more to AWS until the next month, and overflow stays on
-  premises. An instance running at that point finishes the requests it has and
-  shuts down idle, so the cap is overshot by those requests plus 20
-  minutes. The log is copied to S3 every minute, so the count survives
-  rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
-  the log back. To change the cap, edit `aws/ec2.env`, then
-  `./setup.sh && ./frontdoor.sh update`.
-- A GPU instance deletes itself, disk included, after 20 minutes with no
-  requests. One whose vLLM never starts is deleted too, after about 50
-  minutes.
-- If an instance hangs and can't shut itself down, an AWS schedule deletes it
-  within `DEADMAN_MINUTES` (60). The GPU proxy pushes that time out while
-  the instance is healthy and getting requests, so one in use is not deleted.
-- At most `MAX_GPU_INSTANCES` instances run at a time (1 unless changed).
-- The GPU proxy may only launch the `g7e` sizes in `INSTANCE_TYPES`,
-  tagged as this project's.
-- Budget email at 50% and 100% of `BUDGET_USD` (setup step 2). AWS billing
-  data lags by hours, so it's a warning, not a stop.
 
 ### One-time setup
 
@@ -506,6 +486,11 @@ The file is small and nothing trims it: about 160 bytes for each request
 answered on AWS, 61 for each one sent back on premises, and a few hundred
 per launch. 100,000 overflow requests is 6–13 MB. The GPU instance's own logs
 are deleted with the instance.
+
+The monthly GPU-hour count is taken from this file, so it survives
+rebuilding the GPU proxy; a rebuilt proxy launches nothing until it has
+the file back. To change the monthly limit or any other setting, edit
+`aws/ec2.env`, then `./setup.sh && ./frontdoor.sh update`.
 
 A request with the wrong API key gets a `401` and isn't logged as an event.
 If the gateway sends overflow but `events` shows no refusals, check
