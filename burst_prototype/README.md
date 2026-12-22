@@ -1,13 +1,14 @@
 # BadgerInfer | Cloud Bursting
 
-We expect demand for model inference to exceed BadgerInfer's on-premises
-GPU capacity, particularly during the initial buildout. This prototype uses
-AWS EC2 to serve overflow requests without requiring users to switch models
-or API endpoints.
+This prototype extends BadgerInfer's on-premises inference capacity to AWS.
+During periods of high demand, the gateway routes overflow requests to EC2
+instances running the same model weights and vLLM configuration.
 
-**Status (Dec. 21, 2026):** Bursting has been tested through the
-BadgerInfer gateway using `qwen4-35b-a3b` but is not yet enabled for
-general users.
+AWS instances are provisioned as needed and terminated when idle, without
+requiring users to change models or API endpoints.
+
+**Status (Dec. 21, 2026):** Tested through the BadgerInfer gateway using
+`qwen4-35b-a3b`. Not yet enabled for general users.
 
 ## Architecture
 
