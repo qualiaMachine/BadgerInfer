@@ -537,9 +537,9 @@ cd ~/BadgerInfer/burst_prototype/aws && for r in $(grep '^REGIONS=' ec2.env | cu
 That makes a new key in every region and restarts the GPU proxy with it.
 A running GPU instance keeps the old key until it stops (`./stop.sh`). Then
 update `BURST_VLLM_API_KEY` in `se-litellm` and re-run its `deploy:vm` job.
-Do both close together: until they match, overflow gets a `401` (whether
-the gateway then falls back on premises is checked in
-"Going to production").
+Until the two match, the proxy answers overflow with a `401` and the
+gateway serves those requests on premises, so users see no errors, but
+nothing bursts.
 
 ### Adding a region
 
