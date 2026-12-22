@@ -314,8 +314,11 @@ monthly report that applies it.
 Burst deployments run open-weight models within a UW-managed AWS account.
 Requests are not forwarded to third-party model API providers.
 
-- Any request to `qwen4-35b-a3b` may be processed on AWS; users cannot
-  choose where a request runs.
+- Bursting is set per model in the gateway configuration. Only
+  `qwen4-35b-a3b` is set to burst; every other model is served on premises
+  only. A request to `qwen4-35b-a3b` may be processed on AWS, and the user
+  cannot choose per request. An on-premises-only name for the same model
+  could be offered alongside it.
 - Request processing is limited to US AWS regions.
 - Connections between the gateway, GPU proxy, and GPU instances are
   encrypted.
