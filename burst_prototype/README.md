@@ -41,7 +41,7 @@ Current configuration for `qwen4-35b-a3b`:
 | Scale-up trigger | 3 overflow requests within 2 minutes |
 | Retry interval after failed provisioning | 5 minutes |
 | Idle shutdown | 20 minutes |
-| Maximum AWS instances | 1 (configurable) |
+| Maximum AWS instances | 1 |
 
 While AWS instances are provisioning (about 7 minutes) or unavailable,
 overflow requests return to the on-premises queue. When multiple AWS
