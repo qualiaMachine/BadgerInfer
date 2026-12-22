@@ -51,22 +51,30 @@ where a request runs.
 | 8 concurrent requests | Always | 429 | Matches the model's 8 concurrent sequences; keeps a single key below the burst threshold |
 | 12,500 output tokens/min | Only when all keys' combined output on this model exceeds about 50,000 tokens/min (on premises plus AWS) | 429 until the next one-minute window | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
 
-The 50,000 is one total for the model: every key's output tokens per
-minute, whether on premises or AWS produced them. The gateway cannot count
-the two separately, because it applies the limit before it chooses where a
-request runs.
+Where the 50,000 comes from: the gateway config rates the on-premises
+entry at 50,000 output tokens/min and the AWS entry at 25,000 (`tpm`,
+Gateway setup, step 3). The limiter adds them (75,000) and starts holding
+keys to 12,500 at about two-thirds of the sum, which is about 50,000.
 
-The total is set just under what on premises alone produces at full load
+It is one total for the model: every key's output, whether on premises or
+AWS produced it. The gateway cannot count the two separately, because it
+applies the limit before it chooses where a request runs.
+
+About 50,000 is just under what on premises alone produces at full load
 (about 54,000 tokens/min). What that means depends on AWS:
 
 - **AWS asleep, starting or unavailable:** the token limit starts when on
   premises is full. This is the case it exists for.
-- **AWS READY:** AWS's output counts toward the same 50,000, so the limit
+- **AWS READY:** AWS's output counts toward the same total, so the limit
   starts at the same point although capacity has roughly doubled. A key
   past 12,500 can get 429s while AWS has room.
 
-The second case is a trade-off made in the `tpm` setting (Gateway setup,
-step 3). How often it happens has not been measured on the real gateway.
+The second case follows from rating AWS at 25,000, about half of what an
+instance can produce. Rating it at 50,000 would move the starting point to
+about 66,000: no 429s while AWS has room, but no token limit at all while
+AWS is asleep or unavailable, because on premises alone cannot reach
+66,000. How often the second case happens has not been measured on the
+real gateway.
 
 Either limit can be raised for a key that needs it, such as a batch job
 (`docs/rate-limits.md`).
@@ -663,14 +671,9 @@ Why these numbers:
 - **`max_parallel_requests: 16`:** the on-premises model runs 8 requests at once; 16
   lets 8 more queue briefly before AWS takes the rest. It counts per
   gateway worker, and `se-litellm` runs one.
-- **`tpm`:** the rate limiter adds up the entries' `tpm` (75,000) and
-  starts holding keys to their share at about two-thirds of that, 50,000.
-  The AWS entry is set to 25,000, about half of what an AWS instance can
-  produce, to put that starting point just under what on premises alone
-  can do (about 54,000). Setting it to 50,000 would move the starting
-  point to about 66,000: no 429s while AWS has room, but no token limit at
-  all while AWS is asleep or unavailable, because on premises alone cannot
-  reach 66,000.
+- **`tpm`:** 50,000 on entry 1 is the on-premises model's measured output
+  at full load (about 54,000 tokens/min), rounded down. 25,000 on the AWS
+  entry is explained under "Per-key rate limits".
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
   `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
   underneath; checked to send and return the same thing (image inputs not
