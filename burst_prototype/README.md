@@ -319,6 +319,8 @@ an account requested as high-risk
 | SageMaker scale-to-zero | Unable to provision a suitable GPU in seven attempts across two regions and two accounts. Each attempt covers one region, takes 15–20 minutes to fail, and cannot use Spot. A 60-second request limit, 20–30 minute cold starts and the need for AWS credentials on the gateway were additional concerns. |
 | Bedrock | Hosted models differ from ours. Custom Model Import does not support the Qwen4 architecture or quantized weights and is limited to 128K context. |
 | EC2 Capacity Reservations and Savings Plans | Not used yet. Prices are compared below; whether to reserve is to be decided from the demand measured while running on demand. |
+| Reserved Instances | Not available. AWS's price list has no Reserved Instance prices for `g7e` in Ohio. |
+| [Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) | Not available. Offered for P-family instances only, not `g7e`. |
 
 ### On demand compared with reserving capacity
 
@@ -366,9 +368,6 @@ December 18, 2026:
 - A launch searches three regions. A reservation covers one zone and an
   EC2 Instance Savings Plan one region, so either would tie bursting to
   Ohio.
-- AWS's price list has no Reserved Instance prices for `g7e` in Ohio, and
-  [Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html)
-  are offered for P-family instances only.
 - Whether this UW account can buy a Savings Plan has not been checked.
 
 ### Direct access to cloud-hosted models
