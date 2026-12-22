@@ -55,28 +55,35 @@ real traffic.
 
 ## Rate limits
 
-Rate limits are enforced per API key before requests are routed.
+LiteLLM enforces two limits per API key before it routes a request. A
+request over either limit receives a 429.
 
 | Limit | Enforcement |
 |---|---|
 | 8 concurrent requests | Always |
 | 12,500 output tokens/min | When combined output across all users exceeds approximately 50,000 tokens/min |
 
-Requests exceeding either limit receive a 429 response. The concurrency
-limit prevents a single API key from triggering a burst on its own. Either
-limit can be raised for an individual key, such as one running batch jobs.
+The concurrency limit prevents a single API key from triggering a burst on
+its own. Either limit can be raised for an individual key, such as one
+running batch jobs.
 
-The 50,000 tokens/min is a capacity figure, set just under the on-premises
-deployment's measured output at full load (about 54,000 tokens/min). It
-does not change with the number of users. While the model has spare
-capacity no key is token-limited; once it is near capacity each key is
-held to 12,500, a quarter of the total.
+For the token limit, LiteLLM keeps one count per model name: the output
+tokens per minute of all keys together, wherever the requests were served.
+On-premises and AWS output for `qwen4-35b-a3b` go into the same count,
+because both are behind the same model name.
 
-Because that figure is fixed and counts on-premises and AWS output
-together, a key past its share can receive 429s while AWS has spare
-capacity. That also caps how much AWS capacity one key can consume.
-Whether to relax the token limit while AWS is serving is a policy choice,
-made with one setting (`tpm` on the AWS entry, Gateway setup, step 3).
+That count is compared against a fixed threshold of about 50,000
+tokens/min, chosen to sit just under what the on-premises deployment alone
+produces at full load (about 54,000). The threshold does not change with
+the number of users or with whether AWS is running. Below it no key is
+token-limited. Above it LiteLLM holds each key to 12,500, a quarter of the
+threshold.
+
+As a result, while AWS is serving, a key past its share can receive 429s
+although AWS has spare capacity. That also caps how much AWS capacity one
+key can consume. Whether to relax the token limit while AWS is serving is
+a policy choice, made with one setting (`tpm` on the AWS entry, Gateway
+setup, step 3).
 
 See `docs/rate-limits.md` and `scripts/calibrate_limits.py` for
 configuration and calibration.
