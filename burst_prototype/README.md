@@ -291,9 +291,6 @@ Before enabling bursting:
   limit is reached; the proxy's event log has to be read by hand.
 - **Cost recovery.** A billing approach has to be chosen ("Cost recovery")
   and a monthly report built from the usage data. Neither exists.
-- **Operational responsibilities.** Not yet assigned: who watches spend
-  and the event log, who updates the AWS copy when the on-premises model
-  changes, who rotates the key, and who responds when bursting fails.
 
 Right after enabling bursting:
 
@@ -339,6 +336,10 @@ Further development:
 The remaining sections cover infrastructure setup, gateway configuration,
 testing, monitoring and maintenance. Steps for the tests and key changes
 listed above are under "Going to production".
+
+The prototype is operated by its developer (endemann@wisc.edu): watching
+spend and the event log, updating the AWS copy when the on-premises model
+changes, rotating the key, and responding when bursting fails.
 
 Where each value is set ([`scripts/calibrate_limits.py`](../scripts/calibrate_limits.py) measures a model
 and derives the first four):
