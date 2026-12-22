@@ -73,6 +73,19 @@ times faster and the limiter doesn't count it.
 
 ### 2. Work out the two numbers
 
+```powershell
+python scripts/calibrate_limits.py --model <model name> --tok-s <generation tok/s>
+```
+
+It prints the two numbers and the lines to paste in steps 3 and 4, and
+changes nothing. It can also read the measurement itself:
+`--vllm-log <file>` takes vLLM log lines copied from the Run:ai UI, and
+`--bench-summary summary.csv` takes the benchmark's output. Add
+`--max-num-seqs` if the workload doesn't use 8, and `--burst` to get the
+cloud-burst settings as well (`burst_prototype/README.md`).
+
+The rules it applies:
+
 ```
 model tpm      = generation tok/s × 60, less about 10%, to a round number
 per-key share  = model tpm ÷ 4

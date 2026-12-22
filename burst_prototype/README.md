@@ -666,6 +666,10 @@ again if AWS can't take it:
 Each entry also gets `model_info: access_groups: ["general"]` like the
 other models.
 
+For another model, `python scripts/calibrate_limits.py --model <name>
+--tok-s <rate> --burst` prints these entries with that model's numbers,
+from one throughput measurement (`docs/rate-limits.md`).
+
 Why these numbers:
 
 - **`max_parallel_requests: 16`:** the on-premises model runs 8 requests at once; 16
