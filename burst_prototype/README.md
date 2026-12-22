@@ -9,7 +9,7 @@ requiring users to change models or API endpoints.
 
 **Status (Dec. 22, 2026):** Tested through the BadgerInfer gateway using
 `qwen4-35b-a3b`, including cold-start fallback and API key rotation. Not
-yet enabled for general users.
+yet enabled for general users; planned for early January 2027.
 
 ## Architecture
 
@@ -749,19 +749,18 @@ Done on December 22:
   starting with AWS asleep: every answer `pilot` and `200` for 9.6
   minutes, then `AWS`.
 
+- **Announcement to users**, covering AWS overflow and the limit of 8
+  concurrent requests per key, both taking effect in early January.
+
 Remaining, in order:
 
 1. **Switch the real model over** and remove the test model
    (Gateway setup, step 5). Confirm an ordinary request still answers.
-2. **Announce the change to users** before the next step, which they can
-   see at once: requests to `qwen4-35b-a3b` may be processed on AWS during
-   busy periods ([usage policy](../docs/usage-policy.md)), and each key is
-   limited to 8 concurrent requests.
-3. **Give existing keys the limit of 8 concurrent requests**, so one key
+2. **Give existing keys the limit of 8 concurrent requests**, so one key
    can't start a burst by itself:
    `python scripts/provision_gateway_keys.py --set-limits '!capacity-benchmark' --apply`
    (leave off `--apply` to see the changes first).
-4. **Test rate limiting while AWS is serving**, at a quiet time: it fills
+3. **Test rate limiting while AWS is serving**, at a quiet time: it fills
    the model for about 5 minutes. Start a GPU instance ("Testing"), then
    use two PowerShell windows.
    - Window A, with the benchmark key, fills on premises:
@@ -777,7 +776,7 @@ Remaining, in order:
    `429`s within a few rounds, once it passes its 12,500 tokens/min.
    Window A gets only `200`s. No `429`s in window B, or errors in window A, would mean the
    limit does not behave as described under "Rate limits".
-5. **Campus network, later.** When the gateway moves to the Research
+4. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions (Gateway setup, step 1).
 
