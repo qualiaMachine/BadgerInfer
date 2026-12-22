@@ -273,10 +273,6 @@ Before enabling bursting:
   briefly disagree and the proxy answers 401. It needs confirming that the
   gateway then falls back on premises instead of passing the error to
   users.
-- **Rate limiting while AWS is serving.** The token limit is live on
-  premises, but its behaviour with AWS running is untested. One heavy key
-  should be run against a running instance to see at what combined output
-  429s begin.
 - **Concurrency limit on existing keys.** Keys issued before the limit of
   8 concurrent requests was added do not have it. Until the key script is
   rerun, one such key can exceed the overflow threshold and launch an AWS
@@ -290,6 +286,14 @@ Before enabling bursting:
 - **Operational responsibilities.** Not yet assigned: who watches spend
   and the event log, who updates the AWS copy when the on-premises model
   changes, who rotates the key, and who responds when bursting fails.
+
+Right after enabling bursting:
+
+- **Rate limiting while AWS is serving.** The token limit is live on
+  premises, but its behaviour with AWS running is untested, and it can
+  only be tested on the production model name, where keys have their token
+  shares. It does not block enabling: the worst case is the 429s heavy
+  keys already receive today.
 
 Further development:
 
@@ -320,8 +324,8 @@ Further development:
 ## Deployment and operations
 
 The remaining sections cover infrastructure setup, gateway configuration,
-testing, monitoring and maintenance. Steps for validating fallback and key
-rotation and for applying key limits are under "Going to production".
+testing, monitoring and maintenance. Steps for the tests and key changes
+listed above are under "Going to production".
 
 Where each value is set ([`scripts/calibrate_limits.py`](../scripts/calibrate_limits.py) measures a model
 and derives the first four):
@@ -730,7 +734,24 @@ To see what stayed on premises versus AWS, use the gateway's spend logs:
    (leave off `--apply` to see the changes first).
 4. **Switch the real model over** and remove the test model
    (Gateway setup, step 5).
-5. **Campus network, later.** When the gateway moves to the Research
+5. **Test rate limiting while AWS is serving**, at a quiet time: it fills
+   the model for about 5 minutes. Start a GPU instance ("Testing"), then
+   use two PowerShell windows.
+   - Window A, with the benchmark key, fills on premises and puts 8
+     requests on AWS:
+     ```powershell
+     python burst_prototype\burst_test.py --model qwen4-35b-a3b --parallel 24 --max-tokens 3000 --ignore-eos --rounds 5 --every 1
+     ```
+   - Window B, with an ordinary key, started a few seconds later:
+     ```powershell
+     python burst_prototype\burst_test.py --model qwen4-35b-a3b --parallel 8 --max-tokens 1500 --ignore-eos --rounds 8 --every 5 --aws-ip <GPU proxy IP>
+     ```
+
+   Expected: window B gets `200`s at first, then `429`s within a few
+   rounds, once it passes its 12,500 tokens/min. Window A gets only
+   `200`s. No `429`s in window B, or errors in window A, would mean the
+   limit does not behave as described under "Rate limits".
+6. **Campus network, later.** When the gateway moves to the Research
    Backbone Network, its traffic to the GPU proxy needs ACL entries in
    both directions (Gateway setup, step 1).
 

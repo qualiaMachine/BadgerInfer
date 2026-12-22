@@ -26,10 +26,12 @@ import urllib.request
 PROMPT = "Write a short paragraph about badgers."
 
 
-def one(base, key, model, max_tokens, out, i):
+def one(base, key, model, max_tokens, out, i, ignore_eos=False):
     body = {"model": model, "stream": True, "max_tokens": max_tokens,
             "stream_options": {"include_usage": True},
             "messages": [{"role": "user", "content": PROMPT}]}
+    if ignore_eos:
+        body["ignore_eos"] = True
     req = urllib.request.Request(base.rstrip("/") + "/chat/completions", json.dumps(body).encode(),
                                  {"Authorization": "Bearer " + key, "Content-Type": "application/json"})
     t0 = time.time()
@@ -72,6 +74,8 @@ def main():
     p.add_argument("--model", default="qwen4-35b-a3b-burst-test")
     p.add_argument("--parallel", type=int, default=4, help="requests sent at once per round (default 4)")
     p.add_argument("--max-tokens", type=int, default=300)
+    p.add_argument("--ignore-eos", action="store_true",
+                   help="make every request generate the full --max-tokens (for load tests)")
     p.add_argument("--rounds", type=int, default=1)
     p.add_argument("--every", type=int, default=30, help="seconds between rounds (default 30)")
     p.add_argument("--aws-ip", default="", help="the front door's fixed IP, to label answers AWS or pilot")
@@ -83,7 +87,7 @@ def main():
     start = time.time()
     for rnd in range(1, a.rounds + 1):
         out = [None] * a.parallel
-        threads = [threading.Thread(target=one, args=(a.gateway, key, a.model, a.max_tokens, out, i))
+        threads = [threading.Thread(target=one, args=(a.gateway, key, a.model, a.max_tokens, out, i, a.ignore_eos))
                    for i in range(a.parallel)]
         for t in threads:
             t.start()
