@@ -340,8 +340,8 @@ Everything runs from AWS CloudShell in the burst account, in
 `~/BadgerInfer/burst_prototype/aws`. Settings are in `aws/ec2.env`. No
 secrets are in this repo: the API key, TLS key and gateway IP live in
 [SSM Parameter Store](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html),
-AWS's built-in store for configuration values and secrets. Values are
-encrypted, and only the two instance roles can read them.
+AWS's built-in store for configuration values and secrets. The keys are
+stored encrypted, and the instances read them through their IAM roles.
 
 ### What keeps it from running up a bill
 
