@@ -43,7 +43,7 @@ fd_address() {
 # The scripts the front door runs to launch the GPU server, copied to S3.
 upload_scripts() {
   local t; t="$(mktemp -d)"
-  tar -czf "$t/ec2.tgz" -C "$HERE" ec2.env common.sh start.sh userdata.sh frontdoor.py frontdoor_events.py
+  tar -czf "$t/ec2.tgz" -C "$HERE" ec2.env common.sh start.sh userdata.sh deadman.sh frontdoor.py frontdoor_events.py
   aws s3 cp "$t/ec2.tgz" "s3://${PREFIX}-${ACCOUNT_ID}-${FD_REGION}/frontdoor/ec2.tgz" \
     --region "$FD_REGION" --only-show-errors
   rm -rf "$t"

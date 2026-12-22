@@ -439,15 +439,17 @@ After changing `ec2.env` or any script, run
 
 ### Testing
 
-Launch a GPU instance and wait until it's ready:
+Launch a GPU instance and follow it until it's ready:
 
 ```bash
-cd ~/BadgerInfer/burst_prototype/aws && ./frontdoor.sh wake && until ./frontdoor.sh check | grep -q '"ready": true'; do sleep 20; done; echo READY
+cd ~/BadgerInfer/burst_prototype/aws && ./frontdoor.sh wake && ./frontdoor.sh watch
 ```
 
-That prints nothing until it's ready (7–10 min), then `READY`. Still silent
-after 15 minutes: Ctrl+C and `./frontdoor.sh check`. A launch that found no
-GPU shows `"gpus": []` and the reason in `last_launch_result`. Then:
+`watch` prints each stage as it happens: the search for a GPU, the
+instance that was found, then that instance's own log (image pull, weight
+download, vLLM loading the model) until `READY`, 7–10 minutes in all. A
+launch that found no GPU ends at once with the reason. Ctrl+C is safe; the
+launch carries on. Then:
 
 ```bash
 ./frontdoor.sh selftest && ./test.sh && ./test.sh long
@@ -471,6 +473,8 @@ gateway config stops pointing at it, or overflow hangs until it times out.
   asleep or over the cap).
 - `./frontdoor.sh check`: current state, last launch result, and GPU hours
   used and left this month.
+- `./frontdoor.sh watch`: follows a launch in progress, however it was
+  started, until the instance is ready.
 - `./frontdoor.sh logs`: the GPU proxy's program log, including each zone
   tried. It's only on the proxy and is lost if the proxy is rebuilt.
 - `./logs.sh`: the GPU instance's boot log, vLLM log and GPU memory.

@@ -4,6 +4,8 @@
 #   ./frontdoor.sh update   load new scripts from S3 (after ./setup.sh) and restart
 #   ./frontdoor.sh check    what it sees: GPU server, ready, launching
 #   ./frontdoor.sh wake     ask it to launch the GPU server now
+#   ./frontdoor.sh watch    follow a launch until it's ready: the search for a GPU,
+#                           then the GPU server's boot log and vLLM's progress
 #   ./frontdoor.sh selftest one chat request through the front door, from itself
 #                           (asleep: a 503 that counts as demand; 3 in 2 min wake it)
 #   ./frontdoor.sh events   summary: wakes, GPU found or not, cold starts, GPU hours, requests
@@ -66,6 +68,50 @@ update)
 check) local_call /frontdoor/status ;;
 cert)  aws ssm get-parameter --name "$FD_CERT_PARAM" --query Parameter.Value --output text ;;
 wake)  local_call /frontdoor/wake ;;
+watch)
+  t0=$(date +%s); gid=""; greg=""; seen=0; vl=""; told=""
+  note() { printf '%s  %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+  while :; do
+    [ $(( $(date +%s) - t0 )) -gt 1800 ] && { note "Not ready after 30 min. ./logs.sh, then ./stop.sh."; exit 1; }
+    in_region "$FD_REGION"
+    st="$(local_call /frontdoor/status 2>/dev/null | sed -n '/^{/,/^}/p' || true)"
+    if ! jq -e .gpus >/dev/null 2>&1 <<<"$st"; then note "The front door isn't answering; trying again."; sleep 15; continue; fi
+    if [ -z "$gid" ]; then
+      g="$(jq -c '[.gpus[] | select(.ready | not)][0] // empty' <<<"$st")"
+      if [ -n "$g" ]; then
+        gid="$(jq -r .id <<<"$g")"; greg="$(jq -r .region <<<"$g")"
+        note "Got a GPU: $(jq -r '"\(.type) (\(.market)) in \(.zone), \(.id)"' <<<"$g")"
+        note "It is booting. Its own log follows from here, 1-2 min after boot."
+      elif [ "$(jq -r .launching <<<"$st")" = true ]; then
+        [ -n "$told" ] || note "Looking for a GPU: each size in each zone and region, on-demand then Spot."
+        told=1; sleep 10; continue
+      elif [ "$(jq -r .ready <<<"$st")" = true ]; then
+        note "READY already: $(jq -r '[.gpus[].id] | join(" ")' <<<"$st")"; exit 0
+      else
+        note "Nothing is launching. Last launch: $(jq -r '.last_launch_result | if . == "" then "none since the front door started" else . end' <<<"$st")"
+        echo "./frontdoor.sh wake starts one; ./frontdoor.sh logs lists each zone tried."; exit 1
+      fi
+    fi
+    out="$( (in_region "$greg"; on_instance "$gid" "cat /var/log/burst-boot.log 2>/dev/null; echo @@VLLM@@; docker logs --tail 5 vllm 2>&1 | tr '\r' '\n' | grep . | tail -1 | cut -c1-110" 30) 2>/dev/null || true)"
+    boot="${out%%@@VLLM@@*}"; v="$(printf '%s' "${out##*@@VLLM@@}" | tr -d '\n')"
+    n="$(printf '%s\n' "$boot" | grep -c . || true)"
+    if [ "$n" -gt "$seen" ]; then printf '%s\n' "$boot" | grep . | tail -n +$((seen + 1)) | sed 's/^/  /'; seen=$n; fi
+    # Failures first: "NOT READY" also contains "READY".
+    case "$boot" in
+      *"FAILED"*|*"EXITED"*|*"NOT READY"*) note "Startup failed. ./logs.sh shows why; ./stop.sh ends it."; exit 1 ;;
+    esac
+    if grep -q 'vLLM starting' <<<"$boot" && ! grep -q ' READY$' <<<"$boot" && [ -n "$v" ] && [ "$v" != "$vl" ]; then
+      echo "  vLLM: $v"; vl="$v"
+    fi
+    g="$(jq -c --arg i "$gid" '[.gpus[] | select(.id == $i)][0] // empty' <<<"$st")"
+    [ -n "$g" ] || { note "${gid} is gone (a Spot reclaim, or stopped). ./frontdoor.sh logs has the details."; exit 1; }
+    if [ "$(jq -r .ready <<<"$g")" = true ]; then
+      note "READY: the front door is forwarding to it, $(jq -r --argjson now "$(date +%s)" '(($now - .launched) / 60 | floor)' <<<"$g") min after launch."
+      echo "Next: ./frontdoor.sh selftest"; exit 0
+    fi
+    sleep 15
+  done
+  ;;
 selftest)
   # The same path the gateway takes, minus the campus network: key check,
   # forward to the GPU server or 503, demand counting.
