@@ -327,13 +327,14 @@ For one `g7e.2xlarge` in Ohio, from AWS's public price list of December
 
 | Option | Guarantees a GPU | Commitment | Per hour | All month (730 hours) | Billed for |
 |---|---|---|---|---|---|
-| On demand (current) | No | None | $3.36 | $2,455 | Hours used only |
-| On-Demand Capacity Reservation | Yes, in one zone | None; can be cancelled at any time | $3.36 | $2,455 | Every hour, used or not |
-| Savings Plan, 1 year | No | 1 year | $2.12 | $1,547 | Every hour, used or not |
+| [On demand](https://aws.amazon.com/ec2/pricing/on-demand/) (current) | No | None | $3.36 | $2,455 | Hours used only |
+| [On-Demand Capacity Reservation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html) | Yes, in one zone | None; can be cancelled at any time | $3.36 | $2,455 | Every hour, used or not |
+| [Savings Plan](https://docs.aws.amazon.com/savingsplans/latest/userguide/what-is-savings-plans.html), 1 year | No | 1 year | $2.12 | $1,547 | Every hour, used or not |
 | Savings Plan, 3 years | No | 3 years | $1.45 | $1,061 | Every hour, used or not |
 
-- A Savings Plan discount also covers a capacity reservation, so the two
-  together give a guaranteed GPU at the Savings Plan price.
+- A Savings Plan discount also covers a capacity reservation
+  ([billing rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/capacity-reservations-pricing-billing.html)),
+  so the two together give a guaranteed GPU at the Savings Plan price.
 - On demand is cheaper below about 460 GPU hours a month against the
   1-year plan, and below about 315 against the 3-year plan. The test
   setting is 40.
@@ -344,7 +345,8 @@ For one `g7e.2xlarge` in Ohio, from AWS's public price list of December
   Plan, usable on any instance family and region, costs $1,933 a month
   (1 year) or $1,432 (3 years).
 - AWS's price list has no Reserved Instance prices for `g7e` in Ohio, and
-  Capacity Blocks for ML are offered for P-family instances only.
+  [Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html)
+  are offered for P-family instances only.
 - Whether this UW account can buy a Savings Plan has not been checked.
 
 ### Direct access to cloud-hosted models
