@@ -183,9 +183,13 @@ Measurements from December 15–21, 2026.
 
 | Metric | On-premises | AWS |
 |---|---|---|
+| GPU | NVIDIA RTX PRO 6000 Blackwell, 96 GB. A 0.70 share of one | NVIDIA RTX PRO 6000 Blackwell, 96 GB. One whole GPU per instance |
 | Single-request generation throughput | About 160 tok/s | 135–154 tok/s |
 | Time to first token, through the gateway | ~0.3 s | 0.8–1.6 s |
 | Concurrent sequences (a vLLM setting) | 8 | 8 per instance, up to `MAX_GPU_INSTANCES` instances (currently 1) |
+
+The GPU model is the same on both sides. The three `g7e` sizes a launch
+tries each carry one of these GPUs and differ only in vCPUs and memory.
 
 GPU availability is best-effort. In the first week of testing, 5 of 10
 launch attempts found no `g7e` instance in any zone searched. During that
