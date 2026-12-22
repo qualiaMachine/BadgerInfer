@@ -7,8 +7,9 @@ instances running the same model weights and vLLM configuration.
 AWS instances are provisioned as needed and terminated when idle, without
 requiring users to change models or API endpoints.
 
-**Status (Dec. 21, 2026):** Tested through the BadgerInfer gateway using
-`qwen4-35b-a3b`. Not yet enabled for general users.
+**Status (Dec. 22, 2026):** Tested through the BadgerInfer gateway using
+`qwen4-35b-a3b`, including cold-start fallback and API key rotation. Not
+yet enabled for general users.
 
 ## Architecture
 
@@ -90,21 +91,35 @@ configuration and calibration.
 
 ## Performance and availability
 
-Measurements for `qwen4-35b-a3b` collected December 15–21, 2026.
+Measurements for `qwen4-35b-a3b` collected December 15–22, 2026.
 
 | Metric | On-premises | AWS |
 |---|---|---|
 | GPU | RTX PRO 6000 (70% allocation) | RTX PRO 6000 |
 | Single-request generation speed | ~160 tok/s | 135–154 tok/s |
-| Time to first token | ~0.3 s | 0.8–1.6 s |
+| Time to first token | ~0.3 s | 0.4–1.6 s |
 | Concurrent sequences per deployment | 8 | 8 |
 | AWS provisioning and model loading | — | ~7 min |
+
+A cold start through the gateway on December 22 took 9.6 minutes from the
+first overflow request to AWS serving. Every request in that time was
+answered on premises, with no errors.
+
+| Stage | Time |
+|---|---|
+| Finding a GPU | 2.5 min |
+| Instance boot | 0.5 min |
+| Downloading the model files (44 GiB) and container image | 2 min |
+| vLLM startup | 3.7 min, about 2.8 of it kernel compilation and tuning after the weights load |
+| Proxy detects the instance is ready | 0.5 min |
 
 GPU availability is the primary uncertainty. Five of ten provisioning
 attempts succeeded during the first week of testing. The prototype now
 searches three instance sizes and every availability zone across Ohio,
-Oregon and N. Virginia, using both on-demand and Spot capacity, and
-launches on December 21 succeeded within minutes. The sample is small.
+Oregon and N. Virginia, using both on-demand and Spot capacity, and every
+launch on December 21 and 22 succeeded. Both launches on December 22 found
+only a `g7e.4xlarge`, outside Ohio, after 2–4 minutes of searching. The
+sample is small.
 
 The GPU proxy records each provisioning attempt, each instance's run time,
 and every overflow request with its date and time: served by AWS, or
@@ -264,15 +279,6 @@ account requested as high-risk
 
 Before enabling bursting:
 
-- **Cold-start fallback on the production gateway.** While AWS is asleep
-  or starting, overflow requests should return to the on-premises queue
-  with no errors reaching users. The December 21 gateway test ran with AWS
-  already awake, so this path has not been run on the production gateway.
-- **API key rotation.** The gateway and the GPU proxy share an API key,
-  and the one used in testing must be replaced. During a rotation the two
-  briefly disagree and the proxy answers 401. It needs confirming that the
-  gateway then falls back on premises instead of passing the error to
-  users.
 - **Concurrency limit on existing keys.** Keys issued before the limit of
   8 concurrent requests was added do not have it. Until the key script is
   rerun, one such key can exceed the overflow threshold and launch an AWS
@@ -313,6 +319,10 @@ Further development:
   off per model, for every key, and the monthly GPU-hour limit is one
   total. Opt-in bursting and per-group limits both need routing by group
   in the gateway, which is not built.
+- **Cold start.** Two stages look reducible. The search for a GPU tries
+  one zone at a time and took 2–4 minutes when the smallest size was
+  unavailable. vLLM spends about 2.8 minutes compiling and tuning kernels
+  at every start; whether that can be cached has not been investigated.
 - **Model synchronization.** When the on-premises image, vLLM arguments or
   weights change, the AWS copy is updated by hand ("Updating AWS to match
   on premises"), and nothing checks that the two match. If they drift,
@@ -704,7 +714,8 @@ model's AWS entry from the gateway (`/model/info`) and compares each
 answer's serving address with it. Expected, and the
 Dec 21 result: 1 `pilot` and 3 `AWS`, all `200`. With `--rounds 20 --every
 30` after `./stop.sh`, it shows the wake: all `pilot` at first, `AWS` from
-about 8 minutes in (passed locally; not yet run on the real gateway).
+about 8–10 minutes in (Dec 22 on the real gateway: `AWS` from 9.8 minutes
+in, no errors before or after).
 
 Afterwards, remove the test entries and the `burst-test` group from your
 team.
