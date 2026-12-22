@@ -302,11 +302,19 @@ Right after enabling bursting:
 
 Further development:
 
-- **Where the per-key token limit starts.** With bursting configured it
-  starts at about half of the combined capacity, which is later than with
-  the on-premises entry alone. Whether to start it earlier
-  (`saturation_threshold`) is to be decided after the rate-limit test
-  above.
+- **The per-key token limit starts later once bursting is on.** LiteLLM
+  begins holding keys to their 12,500 tokens/min when the model's combined
+  output passes half of its configured capacity.
+  - Today the capacity is 50,000 (on premises only), so the limit starts
+    at about 25,000 tokens/min.
+  - With the AWS entry added the capacity is 100,000, so the limit starts
+    at about 50,000. On premises alone reaches that only at full load, so
+    while AWS is asleep heavy keys are rarely held back.
+
+  The choice, after the rate-limit test above: accept the later start, or
+  lower `saturation_threshold` in the gateway configuration from 0.5 to
+  0.25 to keep it at 25,000. That setting applies to every model on the
+  gateway.
 - **Overflow threshold.** 16 was set as twice the model's 8 concurrent
   sequences, not measured. A lower value bursts sooner and costs more; a
   higher one leaves users longer in the on-premises queue. The event log's
