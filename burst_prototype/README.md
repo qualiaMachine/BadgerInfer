@@ -338,8 +338,10 @@ and derives the first four):
 
 Everything runs from AWS CloudShell in the burst account, in
 `~/BadgerInfer/burst_prototype/aws`. Settings are in `aws/ec2.env`. No
-secrets are in this repo: the API key, TLS key and gateway IP live in AWS
-(SSM Parameter Store).
+secrets are in this repo: the API key, TLS key and gateway IP live in
+[SSM Parameter Store](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html),
+AWS's built-in store for configuration values and secrets. Values are
+encrypted, and only the two instance roles can read them.
 
 ### What keeps it from running up a bill
 
@@ -440,7 +442,7 @@ What these steps build, and why:
      "Gateway setup" step 1). GPU instances accept only the
      GPU proxy.
    - **An API key**, the password the gateway sends on every request. It's
-     stored in AWS (SSM Parameter Store), never in this repo.
+     stored in SSM Parameter Store, never in this repo.
 
    It then checks each region has the model files, image and quota, and
    prints `MISSING` for anything that doesn't. `frontdoor.sh up` starts the
