@@ -1,415 +1,283 @@
 # BadgerInfer | Cloud Bursting
 
-BadgerInfer serves models from on-premises GPUs, and during the first
-buildout demand is expected to exceed what those GPUs can serve. This
-prototype adds capacity from AWS when that happens. The gateway always
-tries the on-premises GPUs first. Once they are full, it sends new requests
-to a GPU instance in AWS running the same model, weights and vLLM
-configuration, so users call the same endpoint and get the same model
-either way.
+We expect demand for model inference to exceed BadgerInfer's on-premises
+GPU capacity, particularly during the initial buildout. This prototype uses
+AWS EC2 to serve overflow requests without requiring users to switch models
+or API endpoints.
 
-The AWS instance is rented on demand, with no reservation or commitment for
-now. It is launched when overflow arrives, is ready about 7 minutes later, and
-shuts down after 20 idle minutes. Until it is ready, or when AWS has no GPU
-free, requests wait in the on-premises queue as they do today. It costs
-$3.36–5.27 per GPU hour while running, plus $15–20 a month for the
-always-on GPU proxy and for storing the model files and vLLM image in AWS.
-A monthly GPU-hour limit caps the total.
-
-On-demand GPUs are not guaranteed, but using them first shows how much
-extra capacity BadgerInfer actually needs. Reserving AWS capacity can be
-decided later from that record. Before production, we still need to choose
-a billing model for charging the cost back.
-
-**Status (Dec. 21, 2026):** Tested end to end through the BadgerInfer
-gateway using `qwen4-35b-a3b`. Not yet enabled for general users.
+**Status (Dec. 21, 2026):** Bursting has been tested through the
+BadgerInfer gateway using `qwen4-35b-a3b` but is not yet enabled for
+general users.
 
 ## Architecture
 
 ```
-                      ┌──▶ on-premises GPUs ── always tried first
-users ──▶ gateway ────┤
-         (LiteLLM)    └──▶ GPU proxy ──────────▶ GPU instance
-                           AWS, always on        AWS, launched on overflow,
-                           about $10/month       $3.36–5.27/hour while running
+                      ┌──▶ On-premises vLLM
+Users ──▶ LiteLLM ────┤
+                      └──▶ GPU proxy ──▶ AWS vLLM instance(s)
 ```
 
-The GPU proxy is a small always-on EC2 instance that launches the GPU
-instance and forwards requests to it (its scripts are named `frontdoor`).
-Users cannot reach either AWS instance directly.
+LiteLLM prioritizes on-premises deployments. Once a configurable
+concurrency threshold is reached, additional requests are routed to AWS.
+
+The GPU proxy is a lightweight always-on EC2 instance (its scripts are
+named `frontdoor`) that handles GPU provisioning, request forwarding and
+usage accounting. Each GPU instance runs the same model weights, vLLM
+version and arguments as its on-premises counterpart. Users cannot reach
+either AWS instance directly.
 
 ## Routing and autoscaling
 
-A request passes two per-key rate limits, then the burst threshold. The
-rate limits return 429s. The burst threshold refuses nothing: it decides
-where a request runs.
+Current configuration for `qwen4-35b-a3b`:
 
-### Per-key rate limits
+| Parameter | Value |
+|---|---|
+| On-premises concurrency | 8 active sequences |
+| Overflow threshold | 16 concurrent on-premises requests |
+| Scale-up trigger | 3 overflow requests within 2 minutes |
+| Retry interval after failed provisioning | 5 minutes |
+| Idle shutdown | 20 minutes |
+| Maximum AWS instances | 1 (configurable) |
 
-| Limit | When enforced | Over the limit | Purpose |
-|---|---|---|---|
-| 8 concurrent requests | Always | 429 | Matches the model's 8 concurrent sequences; keeps a single key below the burst threshold |
-| 12,500 output tokens/min | Only when all keys' combined output on this model exceeds about 50,000 tokens/min (on premises plus AWS) | 429 until the next one-minute window | Fair sharing when capacity is short, including while AWS is starting, unavailable or over its monthly hours |
+While AWS instances are provisioning (about 7 minutes) or unavailable,
+overflow requests return to the on-premises queue. When multiple AWS
+instances are enabled, requests preferentially fill older instances,
+allowing newer instances to become idle and terminate as demand decreases.
+An instance serving requests is not shut down; only a Spot reclaim
+interrupts a response in progress.
 
-Where the 50,000 comes from: the gateway config rates the on-premises
-entry at 50,000 output tokens/min and the AWS entry at 25,000 (`tpm`,
-Gateway setup, step 3). The limiter adds them (75,000) and starts holding
-keys to 12,500 at about two-thirds of the sum, which is about 50,000.
+The overflow threshold is a starting value and has not been tuned against
+real traffic.
 
-It is one total for the model: every key's output, whether on premises or
-AWS produced it. The gateway cannot count the two separately, because it
-applies the limit before it chooses where a request runs.
+## Rate limits
 
-About 50,000 is just under what on premises alone produces at full load
-(about 54,000 tokens/min). What that means depends on AWS:
+Rate limits are enforced per API key before requests are routed.
 
-- **AWS asleep, starting or unavailable:** the token limit starts when on
-  premises is full. This is the case it exists for.
-- **AWS READY:** AWS's output counts toward the same total, so the limit
-  starts at the same point although capacity has roughly doubled. A key
-  past 12,500 can get 429s while AWS has room.
+| Limit | Enforcement |
+|---|---|
+| 8 concurrent requests | Always |
+| 12,500 output tokens/min | When combined output across all users exceeds approximately 50,000 tokens/min |
 
-The second case follows from rating AWS at 25,000, about half of what an
-instance can produce. Rating it at 50,000 would move the starting point to
-about 66,000: no 429s while AWS has room, but no token limit at all while
-AWS is asleep or unavailable, because on premises alone cannot reach
-66,000. How often the second case happens has not been measured on the
-real gateway.
+Requests exceeding either limit receive a 429 response. The concurrency
+limit prevents a single API key from triggering a burst on its own. Either
+limit can be raised for an individual key, such as one running batch jobs.
 
-Either limit can be raised for a key that needs it, such as a batch job
-(`docs/rate-limits.md`).
+The dynamic token limit uses a fixed aggregate capacity estimate that
+counts on-premises and AWS output together. As a result, it may restrict
+heavy users even when AWS has spare capacity. Making this limit responsive
+to available AWS capacity remains an area for improvement.
 
-### Burst threshold
-
-On premises takes up to 16 concurrent requests, counted across all keys.
-The 17th and any after it go to AWS, or queue on premises until AWS is
-ready.
-
-16 is a starting value and has not been tuned against real traffic. The
-GPU proxy's event log records each launch and the requests AWS then
-served, so the threshold can be adjusted from that record.
-
-### Examples
-
-| Situation | What happens | Rule that applies |
-|---|---|---|
-| Five users each run 5 requests at once (25 concurrent). AWS is READY | 16 on premises (8 running, 8 queued) and 9 on AWS. No 429s | Burst threshold |
-| Same, but AWS is ASLEEP | All 25 run or queue on premises. AWS launches and takes new overflow about 7 minutes later | Burst threshold |
-| Same, but AWS has no GPU available, or its monthly hours are used up | All 25 run or queue on premises | Burst threshold |
-| One user sends 40 requests at once | 8 run and 32 get a 429. AWS is not involved | Request limit |
-| All users' combined output exceeds about 50,000 tokens/min, and one user's own output exceeds 12,500 | That user gets 429s until the next one-minute window. Everyone else is still served | Token limit |
-
-### Request path
-
-```
-                      request for qwen4-35b-a3b
-                                 │
-                                 ▼
-               ┌──────────────────────────────────┐
-               │ Gateway: per-key rate limits     │
-               │ Key at 8 concurrent requests?    │
-               │ Or model above about 50,000      ├── yes ──▶ 429
-               │ output tokens/min and key above  │
-               │ its 12,500?                      │
-               └──────────────────────────────────┘
-                                 │ no
-                                 ▼
-               ┌──────────────────────────────────┐
-               │ Gateway: burst threshold         │
-               │ Fewer than 16 concurrent         │
-               │ requests on premises?            │
-               └──────────────────────────────────┘
-                    │ yes                  │ no
-                    ▼                      ▼
-        ┌──────────────────┐    ┌──────────────────────────┐
-        │ On-premises GPUs │    │ GPU proxy: is an AWS GPU │
-        │ answer           │    │ instance READY?          │
-        └──────────────────┘    └──────────────────────────┘
-                    ▲                │ yes            │ no
-                    │                ▼                ▼
-                    │   ┌──────────────────┐   ┌─────────────────────┐
-                    │   │ AWS GPU instance │   │ Proxy refuses at    │
-                    │   │ answers          │   │ once and counts the │
-                    │   └──────────────────┘   │ request (A)         │
-                    │                          └─────────────────────┘
-                    │                                    │
-                    └──── gateway sends it on premises ──┘
-                          with no limit, where it waits
-                          in the queue
-```
-
-Whether an AWS GPU instance is READY depends on its state:
-
-```
-            (A) 3 refused requests
-                within 2 minutes           got a GPU            about 7 min
-  ASLEEP ───────────────────────▶ LAUNCHING ─────────▶ STARTING ───────────▶ READY
-    ▲  ▲                              │                                        │
-    │  └── none available: no ────────┘                                        │
-    │      retry for 5 minutes                                                 │
-    │                                                                          │
-    └───────────── 20 minutes with no requests running or waiting ─────────────┘
-```
-
-Each number above and where it is set. `scripts/calibrate_limits.py`
-measures a model and derives the first four.
-
-| Number | Value | Set in |
-|---|---|---|
-| Concurrent requests per key | 8 | `KEY_MAX_PARALLEL` in `scripts/provision_gateway_keys.py` |
-| Token share per key | 12,500 tokens/min | `KEY_MODEL_TPM_LIMIT` in the same script |
-| Total at which the token limit starts | About 50,000 tokens/min | `tpm` on the model's gateway entries (50,000 and 25,000) |
-| Burst threshold | 16 concurrent requests | `max_parallel_requests` on the first gateway entry |
-| Refused requests that launch an instance | 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in `aws/ec2.env` |
-| Wait after a failed launch | 5 minutes | `RETRY_LAUNCH_S` in `aws/ec2.env` |
-| Idle time before shutdown | 20 minutes | `IDLE_MINUTES` in `aws/ec2.env` |
-| GPU instances | Up to 1, 8 concurrent sequences each | `MAX_GPU_INSTANCES`, `SEQS_PER_INSTANCE` in `aws/ec2.env` |
-| AWS regions | Ohio, Oregon, N. Virginia | `REGIONS` in `aws/ec2.env` |
-
-The 7 minutes from launch to READY is measured, not set. With more than
-one instance allowed, another is launched when every running instance has
-8 concurrent requests and 3 more arrive within 2 minutes.
-
-The AWS entry has no concurrency cap. Once an instance is READY,
-every request beyond the 16 goes to it, and those beyond its 8 concurrent
-sequences wait in its queue.
-
-An instance in use is not shut down. Only a Spot reclaim cuts off a
-response in progress on AWS, and the user must retry.
+See `docs/rate-limits.md` and `scripts/calibrate_limits.py` for
+configuration and calibration.
 
 ## Performance and availability
 
-Measurements from December 15–21, 2026.
+Measurements for `qwen4-35b-a3b` collected December 15–21, 2026.
 
 | Metric | On-premises | AWS |
 |---|---|---|
-| GPU | NVIDIA RTX PRO 6000 Blackwell, 96 GB. A 0.70 share of one | NVIDIA RTX PRO 6000 Blackwell, 96 GB. One whole GPU per instance |
-| Single-request generation throughput | About 160 tok/s | 135–154 tok/s |
-| Time to first token, through the gateway | ~0.3 s | 0.8–1.6 s |
-| Concurrent sequences (a vLLM setting) | 8 | 8 per instance, up to `MAX_GPU_INSTANCES` instances (currently 1) |
+| GPU | RTX PRO 6000 (70% allocation) | RTX PRO 6000 |
+| Single-request generation speed | ~160 tok/s | 135–154 tok/s |
+| Time to first token | ~0.3 s | 0.8–1.6 s |
+| Concurrent sequences per deployment | 8 | 8 |
+| AWS provisioning and model loading | — | ~7 min |
 
-The GPU model is the same on both sides. The three `g7e` sizes a launch
-tries each carry one of these GPUs and differ only in vCPUs and memory.
+GPU availability is the primary uncertainty. Five of ten provisioning
+attempts succeeded during the first week of testing. The prototype now
+searches three instance sizes and every availability zone across Ohio,
+Oregon and N. Virginia, using both on-demand and Spot capacity, and
+launches on December 21 succeeded within minutes. The sample is small.
 
-GPU availability is best-effort. In the first week of testing, 5 of 10
-launch attempts found no `g7e` instance in any zone searched. During that
-week the search was widened to three AWS regions, three instance sizes, and
-both on-demand and Spot capacity, and quota was approved in all three
-regions. Launches on December 21 succeeded within minutes. The sample is
-small and all from one week in December, which may itself be a
-high-demand period for GPUs (end-of-semester projects, paper deadlines), so
-it says little about availability at other times of year.
+The GPU proxy records each provisioning attempt, each instance's run time,
+and every overflow request with its date and time: served by AWS, or
+returned on premises and why (instance still starting, no GPU available,
+instance asleep, or monthly limit reached). These data will show how often
+additional capacity was needed and not provided, and whether dedicated AWS
+capacity is warranted.
 
-The GPU proxy logs every overflow request with its date and time, whether
-AWS answered it or not. A request AWS could not take is logged with the
-reason: instance still starting, no GPU free on AWS, instance asleep, or
-monthly limit reached. Each failed launch is logged with the zones tried.
-The log is kept in S3 and never trimmed, so it shows how often extra
-capacity was needed and how often the current configuration failed to
-provide it. Whether to reserve capacity, and how much, should be decided
-from that record.
+## AWS deployment options
 
-Bursting adds nothing for the first 7–10 minutes of a spike, because of
-the cold start.
+The primary requirement is to serve identical model weights and inference
+configurations on premises and in AWS.
 
-## AWS costs
-
-| Resource | Estimated cost |
+| Approach | Findings |
 |---|---|
-| `g7e.2xlarge` | $3.36/hr |
-| `g7e.4xlarge` | $4.00/hr |
-| `g7e.8xlarge` | $5.27/hr |
-| Each launch | About $1.50 (7 min startup plus 20 min idle before shutdown) |
-| GPU proxy, storage and networking | $15–20/mo |
+| EC2 with custom autoscaling | Selected. Supports regional failover, Spot instances and full control over vLLM. |
+| SageMaker scale-to-zero | Unable to provision a suitable GPU in seven attempts. Longer cold starts, request duration limits and gateway authentication were additional concerns. |
+| Bedrock Custom Model Import | Does not support the required architecture, quantization or context length. |
 
-Each launch tries the cheapest size first, and on-demand before Spot: Spot
-costs less, but AWS can reclaim it mid-response.
+Not part of this prototype: AWS credits could also fund models the
+on-premises cluster does not host, offered under their own names through
+Bedrock or EC2. Model selection, cost recovery and data handling would
+each need their own decision.
 
-Monthly GPU usage is capped by `MAX_GPU_HOURS_MONTH` in `aws/ec2.env`.
-What different limits would cost:
+## On-demand costs
+
+The prototype provisions single-GPU `g7e` instances, starting with the
+least expensive available size and trying on-demand before Spot.
+
+| Instance | GPU | Hourly cost |
+|---|---|---|
+| `g7e.2xlarge` | 1 × RTX PRO 6000 | $3.36 |
+| `g7e.4xlarge` | 1 × RTX PRO 6000 | $4.00 |
+| `g7e.8xlarge` | 1 × RTX PRO 6000 | $5.27 |
+
+Standing infrastructure costs are approximately $15–20/month, including
+the proxy, storage and networking.
 
 | Monthly GPU hours | Estimated monthly cost |
 |---|---|
-| 40 (test setting) | $149–231 |
-| 100 | $350–550 |
-| 730 (one instance running all month) | $2,470–3,870 |
+| 40 (initial test setting) | $149–231 |
+| 100 | $351–547 |
+| 400 | $1,359–2,128 |
+| 730 (one continuously running instance) | $2,468–3,867 |
 
-Includes $15–20/month in standing costs. Excludes Spot discounts and minor
-charges such as data transfer. These are price examples, not proposed
-limits. The right limit is not known yet and should be set from the
-overflow demand measured once bursting is on.
+GPU hours include provisioning and idle time, about $1.50 per launch.
+Estimates exclude Spot discounts and data transfer charges. The right
+monthly limit is not yet known and should be set from measured overflow
+demand.
 
-Cost controls are idle shutdown, a monthly GPU-hour limit, and AWS Budget
-alerts.
+## Capacity reservations and Savings Plans
 
-Instances carry UW–Madison's approved cost allocation tags
-([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
-plus `Model` on GPU instances. Instance disks, S3 buckets and ECR
-repositories are not yet tagged.
+On-demand provisioning allows us to measure burst demand without
+committing to additional GPU capacity. If demand is sustained or
+availability becomes a recurring issue, AWS offers several alternatives:
+
+- [Capacity Reservations](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html)
+  guarantee instance availability in a specified availability zone.
+- EC2 Instance [Savings Plans](https://docs.aws.amazon.com/savingsplans/latest/userguide/what-is-savings-plans.html)
+  offer discounted rates in exchange for a one- or three-year spending
+  commitment to an instance family within a region.
+- Compute Savings Plans offer smaller discounts but allow usage across
+  instance families, regions and eligible compute services.
+
+Savings Plans can be combined with Capacity Reservations to obtain both
+discounted pricing and guaranteed capacity.
+
+Estimated costs for one `g7e.2xlarge` in Ohio, from AWS's public price
+list of December 18, 2026:
+
+| Purchasing option | Hourly | Monthly (730 hrs) | Total commitment | Break-even utilization* |
+|---|---|---|---|---|
+| On-demand | $3.36 | $2,455 | None | — |
+| Capacity Reservation | $3.36 | $2,455 | None** | 100% |
+| EC2 Instance SP (1 yr) | $2.12 | $1,547 | $18,561 | 63% |
+| EC2 Instance SP (3 yr) | $1.45 | $1,061 | $38,182 | 43% |
+| Compute SP (1 yr) | $2.65 | $1,933 | $23,201 | 79% |
+| Compute SP (3 yr) | $1.96 | $1,432 | $51,546 | 58% |
+
+\* Utilization at which the monthly commitment costs the same as
+equivalent on-demand usage, assuming no other workloads consume the
+commitment. The 40-hour test setting is about 5%.
+
+\** On-Demand Capacity Reservations can be cancelled at any time but are
+billed for reserved capacity while active.
+
+Savings Plan estimates assume no upfront payment; paying the term upfront
+lowers them by a further 7–13%. Reserved Instances and
+[Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html)
+are not available for `g7e`. UW account eligibility for Savings Plans has
+not yet been confirmed.
+
+## Spending controls
+
+- Configurable monthly GPU-hour limit (`MAX_GPU_HOURS_MONTH`).
+- Configurable maximum number of concurrent GPU instances.
+- Automatic termination of idle, failed or unresponsive instances.
+- AWS Budget alerts at configurable spending thresholds.
+
+The GPU-hour limit is enforced across all burst instances. Active requests
+are allowed to finish when the limit is reached, so actual usage may
+slightly exceed it.
 
 ## Cost recovery
 
-Cloud bursting is expected to supplement limited on-premises capacity during
-the initial BadgerInfer buildout. A cost recovery model will be needed
-before enabling bursting at scale.
+Cloud bursting will require a mechanism for charging AWS costs back to
+participating units or research groups.
 
-The cost could be split among groups in three ways:
+| Billing approach | Status | Reason |
+|---|---|---|
+| AWS-served tokens | Ruled out | Charges whichever group's requests happened to be routed to AWS, not the groups that filled on-premises capacity. |
+| Total token usage | Ruled out | Charges groups for usage during periods when on-premises capacity was sufficient. |
+| Token usage during burst periods | Under consideration | Distributes costs among the groups using the service while additional capacity is provisioned, wherever their requests were served. |
 
-| Split by | Considerations |
-|---|---|
-| Tokens served by AWS | Direct attribution but sensitive to request timing. |
-| Total monthly token usage | Simple to administer but charges users regardless of their contribution to peak demand. |
-| Token usage during burst periods | Distributes costs among groups consuming capacity during periods of high demand, regardless of where their requests were served. |
+Hardware ownership must be factored into whichever approach is chosen.
+Units are expected to have first priority on their own GPUs and to lend
+and borrow unused capacity, so a unit contributing more GPU nodes receives
+a larger on-premises allowance before incurring burst charges.
 
-Two adjustments can be applied to any of them:
+Bursting could also be offered on an opt-in basis, allowing groups to fund
+additional capacity while others retain best-effort on-premises access.
+This requires routing by group, which is not implemented.
 
-- **Hardware ownership.** On premises, each unit is expected to have first
-  priority on its own GPUs and to lend and borrow unused capacity. A unit
-  would then be charged only for usage beyond its own share of on-premises
-  capacity.
-- **Opt-in bursting.** Participating groups fund the additional capacity;
-  other groups retain best-effort on-premises access. Requires routing by
-  group, which is not implemented.
-
-Outstanding decisions include:
-
-- Allocation of centrally funded GPU capacity.
-- Accounting for models with different inference costs.
-- Team-level burst eligibility and spending limits.
-
-The usage data is already collected: the gateway logs each team's tokens
-per request, and the GPU proxy logs each instance's run time and the
-requests it served. What remains is choosing a model and writing the
-monthly report that applies it.
+The gateway and GPU proxy already collect the usage data needed for
+billing. Remaining decisions include allocation of centrally funded
+capacity, group-level spending limits and accounting for differences in
+model serving costs.
 
 ## Data handling
 
-Burst deployments run open-weight models within a UW-managed AWS account.
-Requests are not forwarded to third-party model API providers.
+Models are self-hosted within a UW-managed AWS account rather than
+accessed through external model providers.
 
-- Bursting is set per model in the gateway configuration. Only
-  `qwen4-35b-a3b` is set to burst; every other model is served on premises
-  only. A request to `qwen4-35b-a3b` may be processed on AWS, and the user
-  cannot choose per request. An on-premises-only name for the same model
-  could be offered alongside it.
-- Request processing is limited to US AWS regions.
-- Connections between the gateway, GPU proxy, and GPU instances are
-  encrypted.
-- The GPU proxy records operational metadata (time, path, status and
-  duration), not prompt or response content. vLLM request logging is off.
+- Bursting is enabled per model. Users cannot select the serving location
+  within a burst-enabled endpoint.
+- Request processing remains within US AWS regions.
+- Network connections are encrypted, and access to AWS deployments is
+  restricted to the gateway.
+- Operational logs exclude prompt and response content.
 - GPU instance disks are deleted upon termination.
 
-The existing BadgerInfer [usage policy](../docs/usage-policy.md) applies to
-burst deployments. The service is for public data only and has not been
+BadgerInfer's existing [usage policy](../docs/usage-policy.md) applies to
+AWS deployments. The service is for public data only and has not been
 approved for sensitive or restricted data, including HIPAA/PHI and FERPA
-data. UW's Business Associate Agreement with AWS does not change that.
-
-UW permits Public and Internal data in a UW AWS account without review.
-Sensitive and Restricted data require a Cybersecurity Cloud Assessment and
-an account requested as high-risk
+data; UW's Business Associate Agreement with AWS does not change that.
+Supporting such data would require a Cybersecurity Cloud Assessment and an
+account requested as high-risk
 ([KB 100124](https://kb.wisc.edu/100124),
 [KB 110948](https://kb.wisc.edu/110948),
 [KB 115304](https://kb.wisc.edu/115304)).
 
-## AWS deployment options evaluated
+## Outstanding work
 
-| Approach | Outcome |
+Before enabling bursting:
+
+- Validate cold-start fallback and API key rotation through the production
+  gateway.
+- Test rate limiting while AWS is serving requests.
+- Apply concurrency limits to existing API keys.
+- Configure operational alerts.
+- Establish cost recovery and operational responsibilities.
+
+Further development:
+
+- Dynamically adjust rate limits based on available serving capacity.
+- Tune the overflow threshold from logged demand.
+- Validate autoscaling across multiple AWS GPU instances.
+- Implement group-level burst eligibility and spending limits.
+- Automate synchronization of model weights and vLLM configurations across
+  deployments.
+
+## Deployment and operations
+
+The remaining sections cover infrastructure setup, gateway configuration,
+testing, monitoring and maintenance. Steps for validating fallback and key
+rotation and for applying key limits are under "Going to production".
+
+Where each value is set (`scripts/calibrate_limits.py` measures a model
+and derives the first four):
+
+| Value | Set in |
 |---|---|
-| EC2 with custom autoscaling | Selected. Each launch searches every zone in three regions and three instance sizes within seconds, and can use Spot. Also gives control over regional failover and vLLM configuration. |
-| SageMaker scale-to-zero | Unable to provision a suitable GPU in seven attempts across two regions and two accounts. Each attempt covers one region, takes 15–20 minutes to fail, and cannot use Spot. A 60-second request limit, 20–30 minute cold starts and the need for AWS credentials on the gateway were additional concerns. |
-| Bedrock | Hosted models differ from ours. Custom Model Import does not support the Qwen4 architecture or quantized weights and is limited to 128K context. |
-| EC2 Capacity Reservations and Savings Plans | Not used yet. Prices are compared below; whether to reserve is to be decided from the demand measured while running on demand. |
-| Reserved Instances | Not available. AWS's price list has no Reserved Instance prices for `g7e` in Ohio. |
-| [Capacity Blocks for ML](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-blocks.html) | Not available. Offered for P-family instances only, not `g7e`. |
-
-### On demand compared with reserving capacity
-
-AWS sells the same GPU instance three ways:
-
-- **[On demand](https://aws.amazon.com/ec2/pricing/on-demand/)** (what
-  the prototype uses): no commitment, billed only while an instance runs.
-  A GPU is not guaranteed to be available at launch.
-- **[On-Demand Capacity Reservation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html):**
-  AWS holds an instance for us in one availability zone. It is billed at
-  the on-demand rate for every hour it is held, used or not, and can be
-  cancelled at any time.
-- **[Savings Plan](https://docs.aws.amazon.com/savingsplans/latest/userguide/what-is-savings-plans.html):**
-  a commitment to spend a fixed amount per hour for 1 or 3 years, in
-  exchange for a lower hourly rate. It is billed every hour, used or not.
-  It is a discount only and does not reserve a GPU. An EC2 Instance
-  Savings Plan applies to one instance family in one region (here `g7e`
-  in Ohio). A Compute Savings Plan applies to any family in any region,
-  at a smaller discount.
-
-A reservation and a Savings Plan can be combined: the plan's discount
-covers the reservation
-([billing rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/capacity-reservations-pricing-billing.html)),
-which gives a guaranteed GPU at the Savings Plan price.
-
-Prices for one `g7e.2xlarge` in Ohio, from AWS's public price list of
-December 18, 2026:
-
-| Option | Guarantees a GPU | Per hour | All month (730 hours) | Total commitment | Cheaper than on demand above |
-|---|---|---|---|---|---|
-| On demand (current) | No | $3.36 | $2,455 | None | |
-| On-Demand Capacity Reservation | Yes | $3.36 | $2,455 | None | Never: same rate, billed every hour |
-| EC2 Instance Savings Plan, 1 year | Only with a reservation | $2.12 | $1,547 | $18,561 | 460 GPU hours a month |
-| EC2 Instance Savings Plan, 3 years | Only with a reservation | $1.45 | $1,061 | $38,182 | 315 GPU hours a month |
-| Compute Savings Plan, 1 year | Only with a reservation | $2.65 | $1,933 | $23,201 | 575 GPU hours a month |
-| Compute Savings Plan, 3 years | Only with a reservation | $1.96 | $1,432 | $51,546 | 426 GPU hours a month |
-
-- The test setting is 40 GPU hours a month.
-- The `g7e.4xlarge` and `g7e.8xlarge` cost 19% and 57% more than the
-  `g7e.2xlarge` under every option.
-- Savings Plan prices are with no upfront payment. Paying the whole term
-  upfront lowers them by a further 7–13%.
-- An instance paid for all month would be left running, which also
-  removes the 7-minute cold start.
-- A launch searches three regions. A reservation covers one zone and an
-  EC2 Instance Savings Plan one region, so either would tie bursting to
-  Ohio.
-- Whether this UW account can buy a Savings Plan has not been checked.
-
-### Direct access to cloud-hosted models
-
-Not part of this prototype. AWS credits could also fund models the
-on-premises cluster does not host, offered through the gateway under their
-own names: either Bedrock's hosted models or models we serve on EC2.
-
-- Bedrock is billed per token with no GPU provisioning, so cost follows
-  usage directly and LiteLLM can cap spend per team.
-- Self-hosted models on EC2 would reuse this prototype's provisioning, but
-  an instance serving one model has no on-premises queue to fall back to.
-- Model selection, cost recovery and data handling would each need their
-  own decision. Bedrock in particular is a different data path from
-  running open weights on our own instances.
-
-## Production readiness
-
-- [x] Replicate on-premises model weights and vLLM configuration in AWS.
-- [x] Automate GPU provisioning and termination.
-- [x] Implement overflow routing through LiteLLM.
-- [x] Validate AWS inference through the BadgerInfer gateway.
-- [x] Implement GPU-hour accounting and spending controls.
-- [x] Let responses in progress finish before an instance shuts down
-      (Spot reclaims excepted).
-- [x] Support more than one GPU instance (`MAX_GPU_INSTANCES`, set to 1).
-- [ ] Test with two real GPU instances.
-- [ ] Apply the limit of 8 concurrent requests to existing keys.
-- [ ] Validate cold-start fallback, the rate limit with one heavy key, and
-      credential rotation on the production gateway.
-- [ ] Enable overflow routing for production `qwen4-35b-a3b` traffic.
-- [ ] Detect drift between the on-premises and AWS model configuration.
-- [ ] Implement operational alerts.
-- [ ] Choose a billing model and write the monthly report that applies it.
-- [ ] Add group-level burst controls.
-- [ ] Automate model updates, so a new generalist model is rolled out to
-      the on-premises deployment, the AWS copy and the gateway
-      configuration together.
-- [ ] Establish operational responsibilities.
-
-Steps for the unchecked validation and routing items are under
-"Going to production".
+| 8 concurrent requests per key | `KEY_MAX_PARALLEL` in `scripts/provision_gateway_keys.py` |
+| 12,500 tokens/min per key | `KEY_MODEL_TPM_LIMIT` in the same script |
+| About 50,000 tokens/min, where the token limit starts | `tpm` on the model's gateway entries (50,000 and 25,000) |
+| Overflow threshold, 16 | `max_parallel_requests` on the first gateway entry |
+| Scale-up trigger, 3 within 2 minutes | `WAKE_REQUESTS`, `WAKE_WINDOW_S` in `aws/ec2.env` |
+| Retry interval, 5 minutes | `RETRY_LAUNCH_S` in `aws/ec2.env` |
+| Idle shutdown, 20 minutes | `IDLE_MINUTES` in `aws/ec2.env` |
+| Maximum AWS instances, 8 sequences each | `MAX_GPU_INSTANCES`, `SEQS_PER_INSTANCE` in `aws/ec2.env` |
+| AWS regions | `REGIONS` in `aws/ec2.env` |
 
 ## Running the AWS side
 
@@ -742,8 +610,14 @@ Why these numbers:
   lets 8 more queue briefly before AWS takes the rest. It counts per
   gateway worker, and `se-litellm` runs one.
 - **`tpm`:** 50,000 on entry 1 is the on-premises model's measured output
-  at full load (about 54,000 tokens/min), rounded down. 25,000 on the AWS
-  entry is explained under "Per-key rate limits".
+  at full load (about 54,000 tokens/min), rounded down. The rate limiter
+  adds up the entries' `tpm` (75,000) and starts holding keys to their
+  share at about two-thirds of that, 50,000. The AWS entry is set to
+  25,000, about half of what an instance can produce, to put that starting
+  point just under what on premises alone can do. Setting it to 50,000
+  would move the starting point to about 66,000: no 429s while AWS has
+  room, but no token limit at all while AWS is asleep or unavailable,
+  because on premises alone cannot reach 66,000.
 - **`hosted_vllm/`, not `openai/`:** `openai/` ignores a per-model
   `ssl_verify`, so it would reject the GPU proxy's certificate. Same API
   underneath; checked to send and return the same thing (image inputs not
@@ -839,6 +713,10 @@ To see what stayed on premises versus AWS, use the gateway's spend logs:
   sessions). CloudShell drops after 20–30 idle minutes and its home folder
   is per region. Not every default subnet gives out public IPs, so
   `start.sh` always asks for one.
+- **Cost allocation tags.** Instances carry UW–Madison's approved tags
+  ([KB 72454](https://kb.wisc.edu/72454)): `Project`, `Role` and `Name`,
+  plus `Model` on GPU instances. Instance disks, S3 buckets and ECR
+  repositories are not yet tagged.
 - **Checking for free GPUs.** There's no AWS API for on-demand capacity;
   launching is the only real test. `./frontdoor.sh wake` costs nothing if
   none is free.
